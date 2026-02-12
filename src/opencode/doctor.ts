@@ -9,6 +9,7 @@ import { logInfo } from "../log.js"
  * 1. opencode availability (binary found, version)
  * 2. Server lifecycle status (running, pid, lastUsed, idle TTL)
  * 3. Directory routing sanity check (workspace root, fixture file presence)
+ * 4. Model override configuration
  */
 export async function runDoctor(bridge: OpenCodeBridge): Promise<void> {
   const channel = vscode.window.createOutputChannel("CrumbPath Doctor", { log: true })
@@ -82,8 +83,25 @@ export async function runDoctor(bridge: OpenCodeBridge): Promise<void> {
       channel.appendLine(`  CLI cwd would be: ${rootPath}`)
     }
   }
-
   channel.appendLine("")
+
+  // 4. Model override configuration
+  // Spec: docs/walkthrough-extension/extension-architecture.md#L155
+  //       docs/walkthrough-extension/opencode-integration.md#L113
+  channel.appendLine("## model override")
+  const modelOverride = vscode.workspace
+    .getConfiguration("crumbpath")
+    .get<string>("model", "")
+
+  if (modelOverride) {
+    channel.appendLine(`  ✓ model override active: ${modelOverride}`)
+    channel.appendLine("  (passed per-request; user config files are NOT modified)")
+  } else {
+    channel.appendLine("  △ no model override — using OpenCode's default model")
+    channel.appendLine('  Tip: set "crumbpath.model" in settings to override (e.g. "provider/model")')
+  }
+  channel.appendLine("")
+
   channel.appendLine("=== Doctor complete ===")
 
   logInfo("Doctor command completed")

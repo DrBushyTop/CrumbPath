@@ -79,6 +79,17 @@
         "icon": "$(refresh)"
       }
     ],
+    "configuration": {
+      "title": "CrumbPath",
+      "properties": {
+        "crumbpath.model": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Override the model used for walkthrough generation/regeneration (e.g. `provider/model`). When empty, the user's default OpenCode model is used. The override is passed per-request and does **not** rewrite config files.",
+          "order": 1
+        }
+      }
+    },
     "menus": {
       "view/title": [
         {

@@ -189,6 +189,12 @@ const workspace = {
   workspaceFolders: undefined as
     | Array<{ uri: { fsPath: string }; name: string; index: number }>
     | undefined,
+  getConfiguration: (_section?: string) => ({
+    get: <T>(_key: string, defaultValue?: T) => defaultValue,
+    has: () => false,
+    inspect: () => undefined,
+    update: async () => {},
+  }),
   fs: {
     stat: async () => ({ type: 2 /* Directory */ }),
     readDirectory: async (uri: unknown) => {

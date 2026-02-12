@@ -6,11 +6,11 @@ import { WalkthroughStore } from "./walkthrough/store.js"
 import { WalkthroughTreeProvider, type RevealNodePayload } from "./walkthrough/treeView.js"
 import { navigateToNode } from "./navigator/navigator.js"
 import { WalkthroughWebview, type WebviewToExtMessage } from "./webview/index.js"
+import { computeNodeDrift, type DriftReport } from "./walkthrough/drift.js"
+import { computeReanalysisSignal, type ReanalysisSignal } from "./walkthrough/reanalysis.js"
 
+/** Commands that remain stubs until their full implementation. */
 const STUB_COMMANDS = [
-  "crumbpath.generate",
-  "crumbpath.open",
-  "crumbpath.validateDrift",
   "crumbpath.regenerateStep",
   "crumbpath.publishToRepo",
   "crumbpath.exportMermaid",
@@ -130,6 +130,90 @@ export function activate(context: vscode.ExtensionContext) {
   webviewViewer.onDidReceiveMessage((msg: WebviewToExtMessage) => {
     void handleWebviewMessage(msg, webviewViewer!)
   })
+
+  // --- Command: crumbpath.generate -------------------------------------------
+  // Spec: docs/walkthrough-extension/extension-architecture.md#L45
+  // Minimal implementation: checks OpenCode availability, logs model override,
+  // and reports readiness. Does NOT start a real generation session yet.
+  context.subscriptions.push(
+    vscode.commands.registerCommand("crumbpath.generate", async () => {
+      logInfo("Command: crumbpath.generate")
+
+      // 1. Check availability
+      const available = await bridge!.checkAvailable()
+      if (!available) {
+        vscode.window.showErrorMessage(
+          "CrumbPath: `opencode` is not installed or not on PATH. " +
+            "Install it from https://opencode.ai and reload.",
+        )
+        return
+      }
+
+      // 2. Respect model override setting (read, log, but do not rewrite config)
+      const modelOverride = vscode.workspace
+        .getConfiguration("crumbpath")
+        .get<string>("model", "")
+      if (modelOverride) {
+        logInfo(`crumbpath.generate: model override active — "${modelOverride}"`)
+      } else {
+        logInfo("crumbpath.generate: using default OpenCode model")
+      }
+
+      // 3. Stub response until full generation is implemented
+      logInfo("crumbpath.generate: generation pipeline not yet wired")
+      vscode.window.showInformationMessage(
+        "CrumbPath: Generate Walkthrough is ready to use once OpenCode integration is complete." +
+          (modelOverride ? ` Model override: ${modelOverride}` : ""),
+      )
+    }),
+  )
+
+  // --- Command: crumbpath.open -----------------------------------------------
+  // Spec: docs/walkthrough-extension/extension-architecture.md#L48
+  // Shows a QuickPick of walkthroughs from WalkthroughStore.loadAll() and
+  // opens the selected walkthrough in the WalkthroughWebview viewer.
+  context.subscriptions.push(
+    vscode.commands.registerCommand("crumbpath.open", async () => {
+      logInfo("Command: crumbpath.open")
+
+      const all = await store!.loadAll()
+      if (all.length === 0) {
+        vscode.window.showInformationMessage(
+          "CrumbPath: No walkthroughs found. Run 'Generate Walkthrough' first or add .crumbpath/*.json files.",
+        )
+        return
+      }
+
+      // Build QuickPick items
+      const items = all.map((sw) => ({
+        label: sw.name,
+        description: sw.source === "draft" ? "(draft)" : "",
+        detail: `${sw.walkthrough.nodes.length} nodes, ${sw.walkthrough.steps.length} steps`,
+        stored: sw,
+      }))
+
+      const picked = await vscode.window.showQuickPick(items, {
+        placeHolder: "Select a walkthrough to open",
+        matchOnDescription: true,
+        matchOnDetail: true,
+      })
+
+      if (!picked) return // user cancelled
+
+      logInfo(`crumbpath.open: opening "${picked.label}"`)
+      webviewViewer!.open(picked.stored.walkthrough, picked.stored.name)
+    }),
+  )
+
+  // --- Command: crumbpath.validateDrift --------------------------------------
+  // Spec: docs/walkthrough-extension/extension-architecture.md#L49
+  // Computes drift for all walkthroughs and shows a report in the output channel.
+  context.subscriptions.push(
+    vscode.commands.registerCommand("crumbpath.validateDrift", async () => {
+      logInfo("Command: crumbpath.validateDrift")
+      return runValidateDrift(store!, bridge!)
+    }),
+  )
 
   // Register stub commands for features not yet implemented
   for (const id of STUB_COMMANDS) {
@@ -277,4 +361,105 @@ async function checkOpenCodeAvailability(b: OpenCodeBridge): Promise<void> {
       void vscode.env.openExternal(vscode.Uri.parse("https://opencode.ai"))
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Validate Drift command
+// Spec: docs/walkthrough-extension/extension-architecture.md#L49
+// ---------------------------------------------------------------------------
+
+/** Drift validation result returned by crumbpath.validateDrift. */
+export interface ValidateDriftResult {
+  walkthroughName: string
+  driftReport: DriftReport
+  reanalysis: ReanalysisSignal
+}
+
+/**
+ * Compute drift for all walkthroughs and print a report to the output channel.
+ * Returns the structured results so integration tests can assert on them.
+ */
+async function runValidateDrift(
+  s: WalkthroughStore,
+  _bridge: OpenCodeBridge,
+): Promise<ValidateDriftResult[]> {
+  const folders = vscode.workspace.workspaceFolders
+  if (!folders || folders.length === 0) {
+    vscode.window.showWarningMessage(
+      "CrumbPath: No workspace folder open — cannot validate drift.",
+    )
+    return []
+  }
+
+  const workspaceRoot = folders[0].uri.fsPath
+
+  const all = await s.loadAll()
+  if (all.length === 0) {
+    vscode.window.showInformationMessage(
+      "CrumbPath: No walkthroughs found to validate.",
+    )
+    return []
+  }
+
+  const results: ValidateDriftResult[] = []
+  const channel = vscode.window.createOutputChannel("CrumbPath Drift Report", { log: true })
+  channel.show(true)
+
+  channel.appendLine("=== CrumbPath Drift Report ===")
+  channel.appendLine("")
+
+  for (const sw of all) {
+    channel.appendLine(`## Walkthrough: ${sw.name} (${sw.source})`)
+
+    // Compute per-node drift
+    const driftReport = computeNodeDrift(sw.walkthrough, workspaceRoot)
+
+    // Print per-node results
+    let unchangedCount = 0
+    for (const [nodeId, result] of driftReport) {
+      if (result.status === "unchanged") {
+        unchangedCount++
+        continue
+      }
+      channel.appendLine(`  [${result.status}] ${nodeId}: ${result.detail}`)
+    }
+    if (unchangedCount > 0) {
+      channel.appendLine(`  [unchanged] ${unchangedCount} node(s)`)
+    }
+
+    // Compute reanalysis signal
+    const reanalysis = computeReanalysisSignal({
+      nodeStatuses: driftReport,
+      edges: sw.walkthrough.edges,
+      nodes: sw.walkthrough.nodes,
+    })
+
+    channel.appendLine("")
+    if (reanalysis.reanalysisNeeded) {
+      channel.appendLine(`  ⚠ Reanalysis recommended — triggers: ${reanalysis.triggers.join(", ")}`)
+    } else {
+      channel.appendLine("  ✓ Walkthrough appears current")
+    }
+
+    const m = reanalysis.metrics
+    channel.appendLine(
+      `  metrics: nodes=${m.totalNodes} drifted=${m.driftedNodes} (${(m.driftRatio * 100).toFixed(0)}%) ` +
+        `edges=${m.totalEdges} broken=${m.brokenEdges} (${(m.brokenEdgeRatio * 100).toFixed(0)}%)`,
+    )
+
+    if (m.criticalMissingNodes.length > 0) {
+      channel.appendLine(`  critical missing: ${m.criticalMissingNodes.join(", ")}`)
+    }
+    if (m.criticalBrokenEdges.length > 0) {
+      channel.appendLine(`  critical broken edges: ${m.criticalBrokenEdges.join("; ")}`)
+    }
+
+    channel.appendLine("")
+    results.push({ walkthroughName: sw.name, driftReport, reanalysis })
+  }
+
+  channel.appendLine("=== Drift report complete ===")
+
+  logInfo(`crumbpath.validateDrift: validated ${results.length} walkthrough(s)`)
+  return results
 }

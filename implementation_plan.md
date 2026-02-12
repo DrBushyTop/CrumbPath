@@ -232,14 +232,14 @@ Verification
 
 ## 10) Commands + Settings
 
-- [ ] Implement commands (minimum): generate/open/validate drift; regeneration/publish/export can be stubbed.
+- [x] Implement commands (minimum): generate/open/validate drift; regeneration/publish/export can be stubbed.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L45`
-- [ ] Add extension setting for model override: default uses user's OpenCode default; override passes model per request.
+- [x] Add extension setting for model override: default uses user's OpenCode default; override passes model per request.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L155` `docs/walkthrough-extension/opencode-integration.md#L113`
 
 Verification
 
-- [ ] Extension Host integration test: commands register and execute.
+- [x] Extension Host integration test: commands register and execute.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L65`
 
 ## 11) Testing Infrastructure (Required)
