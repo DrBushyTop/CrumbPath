@@ -196,7 +196,7 @@ Verification
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L37` `docs/walkthrough-extension/extension-architecture.md#L86`
 - [x] Fallback to CLI mode if server start fails.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L19`
-- [ ] Extend walkthrough generation/regeneration requests to *ask for* optional guided-UX fields when supported:
+- [x] Extend walkthrough generation/regeneration requests to *ask for* optional guided-UX fields when supported:
   - `nodes[].targets`, `nodes[].summaryMd`
   - `steps[].focus` and optional `steps[].substeps`
   - (optional) stable `edges[].id`
@@ -210,7 +210,7 @@ Verification
   - server lifecycle status
   - directory routing sanity check
   - Spec: `docs/walkthrough-extension/verification-plan.md#L13`
-- [ ] Integration test (fixture / stubbed OpenCode response): walkthrough JSON including `targets/focus/summaryMd` loads and navigation prefers `targets`.
+- [x] Integration test (fixture / stubbed OpenCode response): walkthrough JSON including `targets/focus/summaryMd` loads and navigation prefers `targets`.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L48`
 
 ## 9) Security + Permissions (Walkthrough Agent)

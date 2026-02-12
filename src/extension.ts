@@ -186,7 +186,17 @@ export function activate(context: vscode.ExtensionContext) {
         logInfo("crumbpath.generate: using default OpenCode model")
       }
 
-      // 3. Stub response until full generation is implemented
+      // 3. Build the walkthrough prompt with guided-UX instruction block
+      // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+      const userPrompt = "Generate a walkthrough for this codebase"
+      const fullPrompt = bridge!.buildWalkthroughPrompt(userPrompt)
+      const requestOptions = bridge!.buildWalkthroughRequestOptions()
+      logInfo(
+        `crumbpath.generate: prompt built (${fullPrompt.length} chars, ` +
+          `guidedUX fields: ${Object.entries(requestOptions.guidedUxFields).filter(([, v]) => v).map(([k]) => k).join(", ")})`,
+      )
+
+      // 4. Stub response until full generation is implemented
       logInfo("crumbpath.generate: generation pipeline not yet wired")
       vscode.window.showInformationMessage(
         "CrumbPath: Generate Walkthrough is ready to use once OpenCode integration is complete." +

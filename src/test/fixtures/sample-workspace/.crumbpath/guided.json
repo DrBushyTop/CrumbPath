@@ -1,0 +1,162 @@
+{
+  "version": "1",
+  "createdAt": "2025-06-01T12:00:00Z",
+  "createdBy": {
+    "tool": "opencode",
+    "model": "claude-sonnet-4-20250514",
+    "extensionVersion": "0.0.1"
+  },
+  "prompt": "Walk me through the greeter module with guided navigation",
+  "workspaceFingerprint": {
+    "gitHead": "guided0001"
+  },
+  "nodes": [
+    {
+      "id": "g1",
+      "kind": "function",
+      "label": "greet",
+      "file": "src/greeter.ts",
+      "range": {
+        "start": { "line": 999, "character": 0 },
+        "end": { "line": 999, "character": 1 }
+      },
+      "symbol": {
+        "name": "greet",
+        "kind": "function"
+      },
+      "language": "typescript",
+      "tags": ["core"],
+      "summaryMd": "Public entry point that returns a greeting string.",
+      "targets": [
+        {
+          "type": "definition",
+          "file": "src/greeter.ts",
+          "range": {
+            "start": { "line": 5, "character": 0 },
+            "end": { "line": 9, "character": 1 }
+          },
+          "symbol": { "name": "greet", "kind": "function" }
+        },
+        {
+          "type": "callsite",
+          "file": "src/greeter.ts",
+          "range": {
+            "start": { "line": 7, "character": 20 },
+            "end": { "line": 7, "character": 35 }
+          },
+          "edgeId": "e1",
+          "textSnippet": "formatName(name)"
+        }
+      ]
+    },
+    {
+      "id": "g2",
+      "kind": "function",
+      "label": "formatName",
+      "file": "src/greeter.ts",
+      "range": {
+        "start": { "line": 12, "character": 0 },
+        "end": { "line": 16, "character": 1 }
+      },
+      "symbol": {
+        "name": "formatName",
+        "kind": "function"
+      },
+      "language": "typescript",
+      "tags": ["util"],
+      "summaryMd": "Trims whitespace and capitalises the first letter of a name.",
+      "targets": [
+        {
+          "type": "definition",
+          "file": "src/greeter.ts",
+          "range": {
+            "start": { "line": 12, "character": 0 },
+            "end": { "line": 16, "character": 1 }
+          },
+          "symbol": { "name": "formatName", "kind": "function" }
+        },
+        {
+          "type": "related",
+          "file": "src/greeter.ts",
+          "range": {
+            "start": { "line": 11, "character": 0 },
+            "end": { "line": 11, "character": 55 }
+          },
+          "reason": "Documentation comment describing formatting rules"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "g1",
+      "to": "g2",
+      "type": "calls",
+      "evidence": {
+        "callsite": {
+          "file": "src/greeter.ts",
+          "range": {
+            "start": { "line": 7, "character": 20 },
+            "end": { "line": 7, "character": 35 }
+          },
+          "textSnippet": "formatName(name)"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "gs1",
+      "title": "The greet entry point",
+      "nodeIds": ["g1"],
+      "narrationMd": "The `greet` function is the public API. It takes a name and returns a greeting.",
+      "focus": {
+        "primaryNodeId": "g1",
+        "mode": "definition"
+      }
+    },
+    {
+      "id": "gs2",
+      "title": "Name formatting pipeline",
+      "nodeIds": ["g1", "g2"],
+      "narrationMd": "Before composing the greeting, `greet` calls `formatName` to normalise the input.",
+      "focus": {
+        "primaryNodeId": "g1",
+        "mode": "callsite"
+      },
+      "substeps": [
+        {
+          "title": "Call site in greet",
+          "nodeId": "g1",
+          "preferTargetType": "callsite"
+        },
+        {
+          "title": "Definition of formatName",
+          "nodeId": "g2",
+          "preferTargetType": "definition"
+        }
+      ]
+    }
+  ],
+  "analysisContext": {
+    "inventory": {
+      "languages": ["typescript"],
+      "frameworkHints": [],
+      "entrypointCandidates": [
+        {
+          "kind": "function",
+          "file": "src/greeter.ts",
+          "symbol": "greet",
+          "reason": "exported public function"
+        }
+      ]
+    },
+    "graphStats": {
+      "nodes": 2,
+      "edges": 1,
+      "maxDepth": 1,
+      "entryCount": 1
+    }
+  }
+}

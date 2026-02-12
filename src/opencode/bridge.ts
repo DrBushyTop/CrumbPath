@@ -14,6 +14,59 @@ const VERSION_CHECK_TIMEOUT_MS = 5_000
 /** Default port for `opencode serve`. */
 const DEFAULT_PORT = 13749
 
+// ---------------------------------------------------------------------------
+// Guided UX instruction block
+// Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+//
+// Appended to user prompts so OpenCode generates richer walkthrough JSON
+// with navigation targets, summaries, focus hints, and substeps.
+// These fields are optional — the extension degrades gracefully when absent.
+// ---------------------------------------------------------------------------
+
+const GUIDED_UX_INSTRUCTION_BLOCK = `\
+## Additional Output Fields (Optional, Best-Effort)
+
+When generating the walkthrough JSON, please include the following optional
+fields where you can determine them with confidence. The extension will
+degrade gracefully if any are missing.
+
+### nodes[].targets
+An array of navigation targets for each node. Each target has:
+- \`type\`: "definition" | "callsite" | "related"
+- \`file\`: repo-relative file path
+- \`range\`: { start: { line, character }, end: { line, character } } (0-based)
+- For "definition": optional \`symbol\` (name, kind, containerName)
+- For "callsite": optional \`edgeId\` and \`textSnippet\`
+- For "related": required \`reason\` string
+
+### nodes[].summaryMd
+A 1-3 line Markdown summary of the node, suitable for hover display.
+
+### steps[].focus
+Focus configuration for each step:
+- \`primaryNodeId\`: the node to focus when the step becomes active
+- \`mode\` (optional): "definition" | "callsite" | "both"
+
+### steps[].substeps
+Optional array for granular within-step navigation:
+- \`title\` (optional): display title
+- \`nodeId\`: node to navigate to
+- \`preferTargetType\` (optional): "definition" | "callsite"
+
+### edges[].id
+A stable string ID for each edge, enabling precise callsite-to-edge linking.`
+
+/** Describes requested guided-UX schema fields for diagnostics. */
+export interface WalkthroughRequestOptions {
+  guidedUxFields: {
+    nodeTargets: boolean
+    nodeSummaryMd: boolean
+    stepFocus: boolean
+    stepSubsteps: boolean
+    edgeId: boolean
+  }
+}
+
 export interface OpenCodeStatus {
   available: boolean
   version: string | undefined
@@ -173,6 +226,36 @@ export class OpenCodeBridge implements vscode.Disposable {
         })
       })
     })
+  }
+
+  /**
+   * Build the full prompt sent to OpenCode for walkthrough generation.
+   *
+   * Appends a structured instruction block requesting optional guided-UX
+   * fields (targets, summaryMd, focus, substeps, edge IDs) when supported.
+   * These fields are best-effort: the extension degrades gracefully when
+   * they are absent.
+   *
+   * Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+   */
+  buildWalkthroughPrompt(userPrompt: string): string {
+    return `${userPrompt}\n\n${GUIDED_UX_INSTRUCTION_BLOCK}`
+  }
+
+  /**
+   * Build the request options object describing the schema expectation for
+   * guided-UX fields. Useful for logging and diagnostics.
+   */
+  buildWalkthroughRequestOptions(): WalkthroughRequestOptions {
+    return {
+      guidedUxFields: {
+        nodeTargets: true,
+        nodeSummaryMd: true,
+        stepFocus: true,
+        stepSubsteps: true,
+        edgeId: true,
+      },
+    }
   }
 
   /** Current status snapshot (used by Doctor command). */
