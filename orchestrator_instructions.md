@@ -14,6 +14,7 @@ These instructions are for the orchestrator agent coordinating the work.
     - First use `subagents/research/codebase-locator` and `subagents/research/codebase-analyzer` to find entry points and understand patterns.
     - If the work is UI related, use their frontend design skill
     - Only then implement changes.
+    - Verify changes, if needed you can use /Users/pasi/Code/Omat/PainTracker as the repo/folder to run extension tests against
 
 - Tasklist maintenance
   - Every task in the tasklist is a checklist item (`- [ ]`).

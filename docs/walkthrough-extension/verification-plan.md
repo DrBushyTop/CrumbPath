@@ -24,9 +24,6 @@ Optional (UI driving / visual proof):
   - There are also community test runners that combine `@vscode/test-electron` with Playwright (for example `@mshanemc/vscode-test-playwright`).
   - Use this for smoke tests only (open view, click a node, ensure webview renders) and for occasional screenshot evidence.
 
-Not recommended for gating (too flaky):
-
-- OS-level "computer use" automation for the VS Code desktop.
 
 ## Test Layers (What Verifies What)
 
