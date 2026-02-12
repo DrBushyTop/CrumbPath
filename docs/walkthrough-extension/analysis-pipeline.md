@@ -4,7 +4,7 @@ This pipeline assumes first-time analysis can be slower, but repeat runs should 
 
 ## Goal
 
-Generate `walkthroughs/<name>.json` (canonical) plus `walkthroughs/<name>.md` (derived) from:
+Generate `.crumbpath/<name>.json` (canonical) plus `.crumbpath/<name>.md` (derived) from:
 
 - a natural-language prompt
 - optional entrypoints
@@ -66,8 +66,8 @@ Important: the LLM does not decide navigation targets; it references nodes that 
 
 ### 5) Render Outputs (Programmatic)
 
-- Write `walkthroughs/<name>.json`.
-- Generate `walkthroughs/<name>.md` from JSON:
+- Write `.crumbpath/<name>.json`.
+- Generate `.crumbpath/<name>.md` from JSON:
   - Mermaid (flowchart default; sequence optional)
   - a step table and per-step narrative
 

@@ -6,7 +6,7 @@ This describes a VS Code extension that renders and navigates OpenCode-generated
 
 - `WalkthroughStore`
   - Loads/saves walkthroughs from:
-    - repo: `walkthroughs/*.json` + `walkthroughs/*.md`
+    - repo: `.crumbpath/*.json` + `.crumbpath/*.md`
     - local drafts: `ExtensionContext.workspaceState` / `globalState`
 - `WalkthroughTreeView`
   - Activity Bar tree: walkthrough -> steps -> nodes
@@ -37,7 +37,7 @@ The extension should verify availability on activation (e.g. spawn `opencode --v
 ## OpenCode Security Defaults
 
 - Use an extension-shipped agent (e.g. `walkthrough`) with restrictive permissions.
-- Deny edits outside `walkthroughs/**`.
+- Deny edits outside `.crumbpath/**`.
 - Deny `bash` by default.
 
 ## Extension Contributions
@@ -48,7 +48,7 @@ Commands (proposed):
 - `opencodeWalkthrough.open` (open viewer)
 - `opencodeWalkthrough.validateDrift` (compute drift + show report)
 - `opencodeWalkthrough.regenerateStep` (targeted refresh)
-- `opencodeWalkthrough.publishToRepo` (write `walkthroughs/` files)
+- `opencodeWalkthrough.publishToRepo` (write `.crumbpath/` files)
 - `opencodeWalkthrough.exportMermaid` (copy Mermaid to clipboard or file)
 
 Views:
@@ -63,7 +63,7 @@ Views:
 3. OpenCodeBridge starts `opencode serve` lazily (only when needed) and reuses it until idle TTL.
 4. Extension targets the workspace using `directory` query param or `x-opencode-directory` header.
 5. Extension invokes analysis/regeneration via the OpenCodeBridge (SDK calls).
-6. OpenCode returns a JSON walkthrough artifact; the extension writes `walkthroughs/<name>.json` and generates `walkthroughs/<name>.md`.
+6. OpenCode returns a JSON walkthrough artifact; the extension writes `.crumbpath/<name>.json` and generates `.crumbpath/<name>.md`.
 7. Extension loads the JSON, renders overview, and creates a stepper.
 8. On open, DriftDetector compares fingerprints to current workspace.
 9. If drift: show badges and offer regeneration.
@@ -95,7 +95,7 @@ Outputs:
 ```json
 {"event":"index","status":"started"}
 {"event":"graph","nodes":42,"edges":68}
-{"event":"done","path":"walkthroughs/login.json"}
+{"event":"done","path":".crumbpath/login.json"}
 ```
 
 ## Drift Detector Implementation Notes

@@ -6,11 +6,11 @@ V1 targets a workflow that feels great on TypeScript/JavaScript repos, while sta
 
 - Generate walkthrough from prompt via OpenCode CLI.
 - Require `opencode` installed (local or remote extension host).
-- Store walkthrough as `walkthroughs/<name>.json` + `walkthroughs/<name>.md`.
+- Store walkthrough as `.crumbpath/<name>.json` + `.crumbpath/<name>.md`.
 - Render Mermaid flowchart overview in a webview.
 - Stepper navigation that jumps to file/range for each step.
 - Drift detection on open (changed/missing/moved) with a simple report.
-- Walkthrough agent runs with locked-down permissions (write only `walkthroughs/**`, no `bash`).
+- Walkthrough agent runs with locked-down permissions (write only `.crumbpath/**`, no `bash`).
 
 ## Nice to Have
 

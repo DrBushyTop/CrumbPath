@@ -121,16 +121,16 @@ Decision: use A2, B1, C1.
 
 ## 7) Repository Policy
 
-- Should `walkthroughs/` be committed by default?
-- Do we support a `.walkthroughignore`?
+- Should `.crumbpath/` be committed by default?
+- Do we support a `.crumbpathignore`?
 
 Recommendation:
 
-- support both local drafts and repo publishing; add `.walkthroughignore` later if needed.
+- support both local drafts and repo publishing; add `.crumbpathignore` later if needed.
 
 ## 8) Walkthrough Agent Permissions
 
 Decision:
 
-- The extension-shipped walkthrough agent(s) must not be able to write anywhere except `walkthroughs/**`.
+- The extension-shipped walkthrough agent(s) must not be able to write anywhere except `.crumbpath/**`.
 - Writes to extension storage should be performed by the extension (not OpenCode).

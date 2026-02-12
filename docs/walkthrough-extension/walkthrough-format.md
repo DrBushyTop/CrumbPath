@@ -9,11 +9,11 @@ The walkthrough format is designed to be:
 
 ## Files
 
-- `walkthroughs/<name>.md`
+- `.crumbpath/<name>.md`
   - Narrative
   - Mermaid diagrams
   - Optional tables for steps/nodes
-- `walkthroughs/<name>.json`
+- `.crumbpath/<name>.json`
   - Canonical source of truth
   - Used by the extension for navigation, rendering, and drift detection
 

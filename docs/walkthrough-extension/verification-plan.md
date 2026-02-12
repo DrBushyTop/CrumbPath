@@ -33,7 +33,7 @@ Not recommended for gating (too flaky):
 ### Layer 0: Static / Fast
 
 - Typecheck / lint (extension + webview bundle).
-- JSON schema validation for `walkthroughs/<name>.json`.
+- JSON schema validation for `.crumbpath/<name>.json`.
 - Mermaid generation sanity checks (no duplicate node IDs, valid basic syntax patterns).
 
 Agent verification:

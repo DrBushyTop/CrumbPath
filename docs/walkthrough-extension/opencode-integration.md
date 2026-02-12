@@ -75,7 +75,7 @@ Walkthrough generation should run with a locked-down permission profile.
 Policy:
 
 - deny all edits by default
-- allow edits only under `walkthroughs/**`
+- allow edits only under `.crumbpath/**`
 - deny `bash` by default
 - deny `external_directory` by default
 
@@ -90,7 +90,7 @@ Example (bundled in `OPENCODE_CONFIG_DIR/opencode.jsonc`):
       "permission": {
         "edit": {
           "*": "deny",
-          "walkthroughs/**": "allow"
+          ".crumbpath/**": "allow"
         },
         "bash": "deny",
         "external_directory": "deny",
@@ -108,7 +108,7 @@ Example (bundled in `OPENCODE_CONFIG_DIR/opencode.jsonc`):
 }
 ```
 
-Note: writing to VS Code extension storage should be done by the extension itself. Keep OpenCode writes scoped to `walkthroughs/**`.
+Note: writing to VS Code extension storage should be done by the extension itself. Keep OpenCode writes scoped to `.crumbpath/**`.
 
 ## Using the User's Default Model
 
