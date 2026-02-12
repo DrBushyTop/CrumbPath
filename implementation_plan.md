@@ -11,7 +11,7 @@ Conventions:
 
 - [x] Create a new VS Code extension project (TypeScript) in this repo (activation, build, packaging).
   - Spec: `docs/walkthrough-extension/v1-scope.md#L5` `docs/walkthrough-extension/extension-architecture.md#L43`
-- [ ] Add workspace settings and an extension output channel for logs.
+- [x] Add workspace settings and an extension output channel for logs.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L23`
 
 Verification

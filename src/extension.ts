@@ -1,4 +1,5 @@
 import * as vscode from "vscode"
+import { initLogChannel, logInfo } from "./log.js"
 
 const COMMANDS = [
   "crumbpath.generate",
@@ -10,18 +11,19 @@ const COMMANDS = [
 ] as const
 
 export function activate(context: vscode.ExtensionContext) {
-  const output = vscode.window.createOutputChannel("CrumbPath")
-  output.appendLine("CrumbPath extension activated")
+  // Create the shared output channel and register it for disposal
+  const output = initLogChannel()
+  context.subscriptions.push(output)
+
+  logInfo("CrumbPath extension activated")
 
   for (const id of COMMANDS) {
     const disposable = vscode.commands.registerCommand(id, () => {
-      output.appendLine(`Command invoked: ${id}`)
+      logInfo(`Command invoked: ${id}`)
       vscode.window.showInformationMessage(`CrumbPath: ${id} is not yet implemented.`)
     })
     context.subscriptions.push(disposable)
   }
-
-  context.subscriptions.push(output)
 }
 
 export function deactivate() {}

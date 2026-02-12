@@ -1,0 +1,38 @@
+{
+  // Use bun as the default package manager / runtime
+  "npm.packageManager": "bun",
+  "task.packageManager": "bun",
+
+  // Exclude build artifacts and dependencies from search / file watcher
+  "files.exclude": {
+    "dist": true,
+    "out": true,
+    "node_modules": true,
+    "*.vsix": true
+  },
+  "search.exclude": {
+    "dist": true,
+    "out": true,
+    "node_modules": true,
+    "bun.lock": true,
+    "opencode-repo": true
+  },
+  "files.watcherExclude": {
+    "dist/**": true,
+    "out/**": true,
+    "node_modules/**": true
+  },
+
+  // TypeScript settings
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.preferences.importModuleSpecifier": "relative",
+
+  // Editor defaults for the project
+  "editor.formatOnSave": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.tabSize": 2,
+  "editor.insertSpaces": true,
+
+  // Extension debugging
+  "debug.javascript.autoAttachFilter": "onlyWithFlag"
+}
