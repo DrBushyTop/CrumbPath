@@ -77,6 +77,14 @@
         "command": "crumbpath.refreshWalkthroughs",
         "title": "CrumbPath: Refresh Walkthroughs",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "crumbpath.next",
+        "title": "CrumbPath: Next Focus Target"
+      },
+      {
+        "command": "crumbpath.prev",
+        "title": "CrumbPath: Previous Focus Target"
       }
     ],
     "configuration": {

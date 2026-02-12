@@ -4,7 +4,13 @@ import { OpenCodeBridge } from "./opencode/bridge.js"
 import { runDoctor } from "./opencode/doctor.js"
 import { WalkthroughStore } from "./walkthrough/store.js"
 import { WalkthroughTreeProvider, type RevealNodePayload } from "./walkthrough/treeView.js"
-import { navigateToNode } from "./navigator/navigator.js"
+import { navigateToNode, navigateToResolvedTarget } from "./navigator/navigator.js"
+import {
+  selectEdgeCallsiteTarget,
+  computeStepFocusTargets,
+  computeAllFocusTargets,
+  type IndexedTarget,
+} from "./navigator/targets.js"
 import { WalkthroughWebview, type WebviewToExtMessage } from "./webview/index.js"
 import { computeNodeDrift, type DriftReport } from "./walkthrough/drift.js"
 import { computeReanalysisSignal, type ReanalysisSignal } from "./walkthrough/reanalysis.js"
@@ -27,6 +33,13 @@ let treeProvider: WalkthroughTreeProvider | undefined
 
 /** Singleton webview viewer — accessible for tests via `getWebviewViewer()`. */
 let webviewViewer: WalkthroughWebview | undefined
+
+/**
+ * Cached focus target list and current cursor position for Next/Prev.
+ * Recomputed whenever the walkthrough or step changes.
+ */
+let focusTargets: IndexedTarget[] = []
+let focusCursor = 0
 
 export function getWalkthroughStore(): WalkthroughStore | undefined {
   return store
@@ -130,6 +143,20 @@ export function activate(context: vscode.ExtensionContext) {
   webviewViewer.onDidReceiveMessage((msg: WebviewToExtMessage) => {
     void handleWebviewMessage(msg, webviewViewer!)
   })
+
+  // --- Commands: crumbpath.next / crumbpath.prev ----------------------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L41
+  // Advances/retreats through the computed focus target order.
+  context.subscriptions.push(
+    vscode.commands.registerCommand("crumbpath.next", () => {
+      void advanceFocusCursor("next")
+    }),
+  )
+  context.subscriptions.push(
+    vscode.commands.registerCommand("crumbpath.prev", () => {
+      void advanceFocusCursor("prev")
+    }),
+  )
 
   // --- Command: crumbpath.generate -------------------------------------------
   // Spec: docs/walkthrough-extension/extension-architecture.md#L45
@@ -246,6 +273,9 @@ export function deactivate() {
 
   bridge?.dispose()
   bridge = undefined
+
+  focusTargets = []
+  focusCursor = 0
 }
 
 // ---------------------------------------------------------------------------
@@ -257,10 +287,8 @@ export function deactivate() {
  * Handle messages from the webview viewer panel.
  *
  * - nodeClick: navigate to the clicked node (same as tree node reveal)
- * - edgeClick: navigate to the edge's callsite evidence if available,
- *   otherwise navigate to from/to nodes
- * - stepChange: navigate to the step's focus target if present,
- *   else the first node in the step
+ * - edgeClick: navigate to the edge's best callsite target via target helpers
+ * - stepChange: navigate to the step's focus target using deterministic ordering
  */
 async function handleWebviewMessage(
   msg: WebviewToExtMessage,
@@ -287,30 +315,25 @@ async function handleWebviewMessage(
     }
 
     case "edgeClick": {
+      // Use target selection helpers to find the best callsite target
       const edge = wt.edges.find((e) => e.from === msg.from && e.to === msg.to)
-
-      // Prefer callsite evidence for edge navigation
-      if (edge?.evidence?.callsite) {
-        const cs = edge.evidence.callsite
-        logInfo(`Webview edgeClick: navigating to callsite in ${cs.file}`)
-        // Build a synthetic node pointing to the callsite location
-        const syntheticNode = {
-          id: `edge-${msg.from}-${msg.to}`,
-          kind: "function" as const,
-          label: cs.textSnippet ?? `${msg.from} -> ${msg.to}`,
-          file: cs.file,
-          range: cs.range,
+      if (edge) {
+        const target = selectEdgeCallsiteTarget(edge, wt.nodes)
+        if (target) {
+          logInfo(
+            `Webview edgeClick: navigating to ${target.targetType ?? "fallback"} ` +
+              `target in ${target.file}`,
+          )
+          await navigateToResolvedTarget(target, workspaceRoot)
+        } else {
+          logWarn(`Webview edgeClick: no target found for edge ${msg.from} -> ${msg.to}`)
         }
-        await navigateToNode(syntheticNode, workspaceRoot)
       } else {
-        // Fallback: navigate to the 'from' node, then the 'to' node
-        logInfo(`Webview edgeClick: no callsite evidence, navigating to from/to nodes`)
-        const fromNode = wt.nodes.find((n) => n.id === msg.from)
+        // Edge not found — try to navigate to 'to' node directly
+        logInfo(`Webview edgeClick: edge not found, navigating to "to" node`)
         const toNode = wt.nodes.find((n) => n.id === msg.to)
-        // Navigate to 'to' node (the target of the edge)
-        const targetNode = toNode ?? fromNode
-        if (targetNode) {
-          await navigateToNode(targetNode, workspaceRoot)
+        if (toNode) {
+          await navigateToNode(toNode, workspaceRoot)
         }
       }
       break
@@ -318,20 +341,37 @@ async function handleWebviewMessage(
 
     case "stepChange": {
       // After step index has been updated by the webview, navigate to the
-      // focus target for the new current step.
+      // first focus target for the new current step using deterministic ordering.
       const step = wt.steps[viewer.currentStepIndex]
       if (!step) break
 
-      // Determine focus node: use step.focus.primaryNodeId if present,
-      // else the first nodeId in the step.
-      const focusNodeId = step.focus?.primaryNodeId ?? step.nodeIds[0]
-      if (focusNodeId) {
-        const node = wt.nodes.find((n) => n.id === focusNodeId)
-        if (node) {
-          logInfo(`Webview stepChange: navigating to focus node "${focusNodeId}"`)
-          await navigateToNode(node, workspaceRoot)
+      // Compute focus targets for this step and navigate to the first one
+      const stepTargets = computeStepFocusTargets(step, wt.nodes)
+      if (stepTargets.length > 0) {
+        const target = stepTargets[0]
+        logInfo(
+          `Webview stepChange: navigating to focus target "${target.nodeId}" ` +
+            `(${target.targetType ?? target.source})`,
+        )
+        await navigateToResolvedTarget(target, workspaceRoot)
+      } else {
+        // Absolute fallback: first node in the step
+        const fallbackNodeId = step.focus?.primaryNodeId ?? step.nodeIds[0]
+        if (fallbackNodeId) {
+          const node = wt.nodes.find((n) => n.id === fallbackNodeId)
+          if (node) {
+            logInfo(`Webview stepChange: fallback navigation to node "${fallbackNodeId}"`)
+            await navigateToNode(node, workspaceRoot)
+          }
         }
       }
+
+      // Refresh focus targets and set cursor to the start of this step
+      refreshFocusTargets()
+      const stepStart = focusTargets.findIndex(
+        (ft) => ft.stepIndex === viewer.currentStepIndex,
+      )
+      focusCursor = stepStart >= 0 ? stepStart : 0
       break
     }
 
@@ -339,6 +379,70 @@ async function handleWebviewMessage(
     default:
       break
   }
+}
+
+// ---------------------------------------------------------------------------
+// Focus target cursor (Next/Prev navigation)
+// Spec: docs/walkthrough-extension/editor-guidance-ux.md#L41
+// ---------------------------------------------------------------------------
+
+/**
+ * Recompute the cached focus target list from the current walkthrough.
+ * Called when the walkthrough or step changes.
+ */
+function refreshFocusTargets(): void {
+  const wt = webviewViewer?.walkthrough
+  if (!wt) {
+    focusTargets = []
+    focusCursor = 0
+    return
+  }
+
+  focusTargets = computeAllFocusTargets(wt.steps, wt.nodes)
+  // Clamp cursor to valid range
+  if (focusCursor >= focusTargets.length) {
+    focusCursor = 0
+  }
+}
+
+/**
+ * Advance (or retreat) the focus cursor and navigate to the target.
+ * Wraps around at boundaries.
+ */
+async function advanceFocusCursor(direction: "next" | "prev"): Promise<void> {
+  const wt = webviewViewer?.walkthrough
+  if (!wt) {
+    logWarn("crumbpath.next/prev: no walkthrough open")
+    return
+  }
+
+  // Ensure focus targets are populated
+  if (focusTargets.length === 0) {
+    refreshFocusTargets()
+  }
+
+  if (focusTargets.length === 0) {
+    logWarn("crumbpath.next/prev: no focus targets computed")
+    return
+  }
+
+  const folders = vscode.workspace.workspaceFolders
+  if (!folders || folders.length === 0) return
+
+  // Advance cursor
+  if (direction === "next") {
+    focusCursor = (focusCursor + 1) % focusTargets.length
+  } else {
+    focusCursor = (focusCursor - 1 + focusTargets.length) % focusTargets.length
+  }
+
+  const entry = focusTargets[focusCursor]
+  logInfo(
+    `crumbpath.${direction}: cursor=${focusCursor} ` +
+      `step=${entry.stepIndex} node="${entry.target.nodeId}"`,
+  )
+
+  await navigateToResolvedTarget(entry.target, folders[0].uri)
 }
 
 /**

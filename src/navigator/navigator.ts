@@ -15,12 +15,14 @@
 import * as vscode from "vscode"
 import { logInfo, logWarn } from "../log.js"
 import type { WalkthroughNode, SymbolInfo, Range } from "../walkthrough/types.js"
+import type { ResolvedTarget } from "./targets.js"
+import { selectNodePrimaryTarget } from "./targets.js"
 
 // ---- Result type ----------------------------------------------------------
 
 /** Outcome of a navigation attempt. */
 export type NavigationResult =
-  | { status: "ok"; method: "range" | "symbol" | "fallback" }
+  | { status: "ok"; method: "range" | "symbol" | "fallback" | "target" }
   | { status: "file-not-found"; file: string }
   | { status: "no-file"; nodeId: string }
   | { status: "symbol-not-found"; symbol: SymbolInfo }
@@ -160,22 +162,44 @@ async function lookupSymbol(
 /**
  * Navigate to a walkthrough node's source location in the editor.
  *
- * Strategy (range-first, symbol fallback):
- * 1. Resolve `node.file` relative to `workspaceRoot`.
- * 2. Open the document.
- * 3. If `node.range` is present and usable → reveal it.
- * 4. Otherwise, if `node.symbol` is present → look up via
+ * Strategy (targets-first, then range-first, symbol fallback):
+ * 1. If `node.targets` is present, select the primary target via target
+ *    selection logic and navigate to it.
+ * 2. Resolve `node.file` relative to `workspaceRoot`.
+ * 3. Open the document.
+ * 4. If `node.range` is present and usable → reveal it.
+ * 5. Otherwise, if `node.symbol` is present → look up via
  *    `vscode.executeDocumentSymbolProvider` and reveal the best match.
- * 5. If neither works → open the file at the top.
+ * 6. If neither works → open the file at the top.
  *
  * @param node           - The walkthrough node to navigate to.
  * @param workspaceRoot  - Absolute URI of the workspace root.
+ * @param preferType     - Optional target type preference for selection.
  * @returns The outcome of the navigation attempt.
  */
 export async function navigateToNode(
   node: WalkthroughNode,
   workspaceRoot: vscode.Uri,
+  preferType?: "definition" | "callsite" | "related",
 ): Promise<NavigationResult> {
+  // -- Try node.targets first (guided UX) ---------------------------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L48
+  if (node.targets && node.targets.length > 0) {
+    const resolved = selectNodePrimaryTarget(node, preferType)
+    if (resolved) {
+      const result = await navigateToResolvedTarget(resolved, workspaceRoot)
+      if (result.status === "ok") {
+        return result
+      }
+      // If target navigation failed (file not found), fall through to
+      // legacy file/range/symbol strategy
+      logWarn(
+        `Navigator: target navigation failed for node "${node.id}", ` +
+          `falling back to file/range/symbol`,
+      )
+    }
+  }
+
   // -- Guard: node has no file reference ----------------------------------
   if (!node.file) {
     logWarn(`Navigator: node "${node.id}" has no file property`)
@@ -234,6 +258,53 @@ export async function navigateToNode(
 
   // -- Fallback: open file at the top -------------------------------------
   logInfo(`Navigator: opening "${node.file}" at top (no usable range or symbol)`)
+  const topRange = new vscode.Range(0, 0, 0, 0)
+  await vscode.window.showTextDocument(doc, {
+    selection: topRange,
+    preserveFocus: false,
+  })
+
+  return { status: "ok", method: "fallback" }
+}
+
+/**
+ * Navigate to a resolved target (from target selection helpers).
+ *
+ * This is used by both `navigateToNode` (for node.targets) and external
+ * callers that have already computed a ResolvedTarget (e.g. Next/Prev).
+ */
+export async function navigateToResolvedTarget(
+  target: ResolvedTarget,
+  workspaceRoot: vscode.Uri,
+): Promise<NavigationResult> {
+  const fileUri = vscode.Uri.joinPath(workspaceRoot, target.file)
+
+  let doc: vscode.TextDocument
+  try {
+    doc = await vscode.workspace.openTextDocument(fileUri)
+  } catch {
+    logWarn(`Navigator: target file not found — ${target.file}`)
+    return { status: "file-not-found", file: target.file }
+  }
+
+  if (isRangeUsable(target.range, doc)) {
+    const vsRange = toVscodeRange(target.range)
+    const editor = await vscode.window.showTextDocument(doc, {
+      selection: vsRange,
+      preserveFocus: false,
+    })
+    editor.revealRange(vsRange, vscode.TextEditorRevealType.InCenterIfOutsideViewport)
+
+    logInfo(
+      `Navigator: opened "${target.file}" via ${target.source}` +
+        (target.targetType ? ` (${target.targetType})` : "") +
+        ` at range ${formatRange(target.range)}`,
+    )
+    return { status: "ok", method: "target" }
+  }
+
+  // Range not usable — open at top
+  logInfo(`Navigator: opening "${target.file}" at top (target range not usable)`)
   const topRange = new vscode.Range(0, 0, 0, 0)
   await vscode.window.showTextDocument(doc, {
     selection: topRange,

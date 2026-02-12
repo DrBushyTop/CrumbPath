@@ -92,11 +92,11 @@ Verification
 
 - [x] Implement `Navigator` that opens `node.file` and reveals `node.range` (range-first).
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L16` `docs/walkthrough-extension/walkthrough-format.md#L39`
-- [ ] Extend `Navigator` to navigate via `node.targets[]` when present (prefer definition for node focus; prefer callsite for edge focus).
+- [x] Extend `Navigator` to navigate via `node.targets[]` when present (prefer definition for node focus; prefer callsite for edge focus).
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L48`
 - [x] If `range` is stale, fall back to symbol lookup and navigate to the best match.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L17` `docs/walkthrough-extension/extension-architecture.md#L101`
-- [ ] Implement deterministic Next/Prev target ordering:
+- [x] Implement deterministic Next/Prev target ordering:
   - step focus target (via `steps[].focus` if present)
   - then optional `steps[].substeps` targets
   - fallback ordering when focus/substeps missing (use `steps[].nodeIds` order + node primary target)
@@ -108,7 +108,7 @@ Verification
 
 - [x] Extension Host integration test: clicking a node opens expected file and selection.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L67`
-- [ ] Unit tests: target selection logic (node primary target, edge callsite target, step focus ordering).
+- [x] Unit tests: target selection logic (node primary target, edge callsite target, step focus ordering).
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L38`
 
 ## 5b) Editor Guidance (Decorations + Hover/Peek + CodeLens)
