@@ -11,6 +11,7 @@ These instructions are for the orchestrator agent coordinating the work.
     - Delegate implementation work to `subagents/code/coder-agent`.
   - For each implementation task, instruct the coder subagent to:
     - Study the relevant specifications (you provide the file, lines, etc.). Also provide some overall context what we are doing.
+    - If opencode related changes are needed, the opencode source code can be found in `opencode-repo` for reference. It is not part of the implementation otherwise
     - First use `subagents/research/codebase-locator` and `subagents/research/codebase-analyzer` to find entry points and understand patterns.
     - If the work is UI related, use their frontend design skill
     - Only then implement changes.
