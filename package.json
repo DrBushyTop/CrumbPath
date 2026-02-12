@@ -17,7 +17,8 @@
     "onCommand:crumbpath.validateDrift",
     "onCommand:crumbpath.regenerateStep",
     "onCommand:crumbpath.publishToRepo",
-    "onCommand:crumbpath.exportMermaid"
+    "onCommand:crumbpath.exportMermaid",
+    "onCommand:crumbpath.doctor"
   ],
   "main": "./dist/extension.js",
   "contributes": {
@@ -45,6 +46,10 @@
       {
         "command": "crumbpath.exportMermaid",
         "title": "CrumbPath: Export Mermaid"
+      },
+      {
+        "command": "crumbpath.doctor",
+        "title": "CrumbPath: Doctor (Diagnostics)"
       }
     ]
   },

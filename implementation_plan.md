@@ -122,20 +122,20 @@ Verification
 
 ## 8) OpenCode Bridge (user-installed dependency, lazy server)
 
-- [ ] On activation: verify `opencode --version` works; show actionable error if missing.
+- [x] On activation: verify `opencode --version` works; show actionable error if missing.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L28` `docs/walkthrough-extension/opencode-integration.md#L5`
-- [ ] Do not vendor opencode.
+- [x] Do not vendor opencode.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L14`
-- [ ] Start `opencode serve` lazily (only when walkthrough command invoked); keep alive for idle TTL; stop after idle.
+- [x] Start `opencode serve` lazily (only when walkthrough command invoked); keep alive for idle TTL; stop after idle.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L31` `docs/walkthrough-extension/extension-architecture.md#L148`
-- [ ] Target workspace via `x-opencode-directory` / `?directory=`.
+- [x] Target workspace via `x-opencode-directory` / `?directory=`.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L37` `docs/walkthrough-extension/extension-architecture.md#L86`
-- [ ] Fallback to CLI mode if server start fails.
+- [x] Fallback to CLI mode if server start fails.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L19`
 
 Verification
 
-- [ ] Implement a `Walkthrough: Doctor` command that prints:
+- [x] Implement a `Walkthrough: Doctor` command that prints:
   - opencode availability
   - server lifecycle status
   - directory routing sanity check

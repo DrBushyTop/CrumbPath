@@ -1,5 +1,7 @@
 import * as vscode from "vscode"
-import { initLogChannel, logInfo } from "./log.js"
+import { initLogChannel, logInfo, logWarn } from "./log.js"
+import { OpenCodeBridge } from "./opencode/bridge.js"
+import { runDoctor } from "./opencode/doctor.js"
 import { WalkthroughStore } from "./walkthrough/store.js"
 
 const STUB_COMMANDS = [
@@ -14,8 +16,15 @@ const STUB_COMMANDS = [
 /** Singleton walkthrough store — accessible for tests via `getWalkthroughStore()`. */
 let store: WalkthroughStore | undefined
 
+/** Singleton bridge — accessible for tests via `getOpenCodeBridge()`. */
+let bridge: OpenCodeBridge | undefined
+
 export function getWalkthroughStore(): WalkthroughStore | undefined {
   return store
+}
+
+export function getOpenCodeBridge(): OpenCodeBridge | undefined {
+  return bridge
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -30,6 +39,18 @@ export function activate(context: vscode.ExtensionContext) {
   store.init(context)
   context.subscriptions.push(store)
 
+  // --- OpenCode Bridge -------------------------------------------------------
+  bridge = new OpenCodeBridge()
+  context.subscriptions.push(bridge)
+
+  // Check availability on activation (non-blocking)
+  void checkOpenCodeAvailability(bridge)
+
+  // Register Doctor command
+  context.subscriptions.push(
+    vscode.commands.registerCommand("crumbpath.doctor", () => runDoctor(bridge!)),
+  )
+
   // Register stub commands for features not yet implemented
   for (const id of STUB_COMMANDS) {
     const disposable = vscode.commands.registerCommand(id, () => {
@@ -43,10 +64,36 @@ export function activate(context: vscode.ExtensionContext) {
   // We return a small API surface for integration tests.
   return {
     getWalkthroughStore,
+    getOpenCodeBridge,
   }
 }
 
 export function deactivate() {
   store?.dispose()
   store = undefined
+
+  bridge?.dispose()
+  bridge = undefined
+}
+
+/**
+ * Non-blocking availability check. Shows an actionable error when opencode
+ * is not found in the environment.
+ */
+async function checkOpenCodeAvailability(b: OpenCodeBridge): Promise<void> {
+  const ok = await b.checkAvailable()
+  if (!ok) {
+    logWarn("opencode binary not found — walkthrough features will be unavailable")
+
+    const action = await vscode.window.showErrorMessage(
+      "CrumbPath: `opencode` is not installed or not on PATH. " +
+        "Walkthrough generation requires opencode. " +
+        "Install it from https://opencode.ai and reload.",
+      "Open Install Instructions",
+    )
+
+    if (action === "Open Install Instructions") {
+      void vscode.env.openExternal(vscode.Uri.parse("https://opencode.ai"))
+    }
+  }
 }

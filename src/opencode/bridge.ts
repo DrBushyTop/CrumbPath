@@ -1,0 +1,344 @@
+import { type ChildProcess, spawn, execFile } from "node:child_process"
+import * as vscode from "vscode"
+import { logInfo, logWarn, logError } from "../log.js"
+
+/** Default idle TTL in milliseconds (10 minutes). */
+const DEFAULT_IDLE_TTL_MS = 10 * 60 * 1000
+
+/** How often we check whether the server has been idle past TTL. */
+const IDLE_CHECK_INTERVAL_MS = 30 * 1000
+
+/** Timeout for `opencode --version` check in ms. */
+const VERSION_CHECK_TIMEOUT_MS = 5_000
+
+/** Default port for `opencode serve`. */
+const DEFAULT_PORT = 13749
+
+export interface OpenCodeStatus {
+  available: boolean
+  version: string | undefined
+  serverRunning: boolean
+  serverPid: number | undefined
+  lastUsed: number | undefined
+  idleTtlMs: number
+  mode: "server" | "cli" | "none"
+}
+
+export interface SpawnFn {
+  (command: string, args: string[], options?: object): ChildProcess
+}
+
+export interface ExecFileFn {
+  (
+    command: string,
+    args: string[],
+    options: object,
+    callback: (error: Error | null, stdout: string, stderr: string) => void,
+  ): void
+}
+
+/**
+ * OpenCodeBridge manages the lifecycle of the user-installed `opencode` binary.
+ *
+ * - Checks availability via `opencode --version`
+ * - Lazily starts `opencode serve` when walkthrough commands need it
+ * - Tracks idle time and stops the server after TTL
+ * - Falls back to CLI mode (`opencode run ...`) if server start fails
+ */
+export class OpenCodeBridge implements vscode.Disposable {
+  // --- state -----------------------------------------------------------------
+  private _available = false
+  private _version: string | undefined
+  private _serverProcess: ChildProcess | undefined
+  private _serverPid: number | undefined
+  private _lastUsed: number | undefined
+  private _mode: "server" | "cli" | "none" = "none"
+  private _idleTtlMs: number
+  private _idleTimer: ReturnType<typeof setInterval> | undefined
+  private _port: number
+  private _serverReady = false
+  private _serverStartPromise: Promise<void> | undefined
+  private _disposed = false
+
+  // --- injectable deps (for testing) -----------------------------------------
+  private _spawnFn: SpawnFn
+  private _execFileFn: ExecFileFn
+
+  constructor(opts?: {
+    idleTtlMs?: number
+    port?: number
+    spawnFn?: SpawnFn
+    execFileFn?: ExecFileFn
+  }) {
+    this._idleTtlMs = opts?.idleTtlMs ?? DEFAULT_IDLE_TTL_MS
+    this._port = opts?.port ?? DEFAULT_PORT
+    this._spawnFn = opts?.spawnFn ?? spawn
+    this._execFileFn = opts?.execFileFn ?? (execFile as unknown as ExecFileFn)
+  }
+
+  // --- public API ------------------------------------------------------------
+
+  /** Quick check: does `opencode --version` succeed? */
+  async checkAvailable(): Promise<boolean> {
+    try {
+      const version = await this._execVersion()
+      this._available = true
+      this._version = version
+      logInfo(`opencode available: ${version}`)
+      return true
+    } catch (err) {
+      this._available = false
+      this._version = undefined
+      const msg = err instanceof Error ? err.message : String(err)
+      logWarn(`opencode not available: ${msg}`)
+      return false
+    }
+  }
+
+  /**
+   * Ensure the `opencode serve` process is running.
+   * Starts it lazily on first call; reuses across subsequent calls.
+   * If start fails, switches to CLI fallback mode.
+   */
+  async ensureServer(): Promise<boolean> {
+    if (this._disposed) return false
+
+    // Already running
+    if (this._serverReady && this._serverProcess && !this._serverProcess.killed) {
+      this._touch()
+      return true
+    }
+
+    // If there's already a start in flight, wait for it
+    if (this._serverStartPromise) {
+      await this._serverStartPromise
+      return this._serverReady
+    }
+
+    this._serverStartPromise = this._startServer()
+    try {
+      await this._serverStartPromise
+    } finally {
+      this._serverStartPromise = undefined
+    }
+
+    return this._serverReady
+  }
+
+  /**
+   * Returns a stub SDK client configured with `x-opencode-directory`.
+   *
+   * TODO: When `@opencode-ai/sdk` is added as a dependency, replace this
+   * stub with `createOpencodeClient({ baseUrl, directory })`.
+   */
+  getClient(directory: string): {
+    baseUrl: string
+    directory: string
+    headers: Record<string, string>
+  } {
+    this._touch()
+    return {
+      baseUrl: `http://127.0.0.1:${this._port}`,
+      directory,
+      headers: { "x-opencode-directory": directory },
+    }
+  }
+
+  /**
+   * CLI fallback: spawn `opencode` with arbitrary args, cwd set to `directory`.
+   * Returns { stdout, stderr, exitCode }.
+   */
+  async runCli(
+    directory: string,
+    args: string[],
+  ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+    return new Promise((resolve, reject) => {
+      const chunks: Buffer[] = []
+      const errChunks: Buffer[] = []
+
+      const proc = this._spawnFn("opencode", args, {
+        cwd: directory,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+
+      proc.stdout?.on("data", (d: Buffer) => chunks.push(d))
+      proc.stderr?.on("data", (d: Buffer) => errChunks.push(d))
+
+      proc.on("error", (err) => reject(err))
+      proc.on("close", (code) => {
+        resolve({
+          stdout: Buffer.concat(chunks).toString("utf-8"),
+          stderr: Buffer.concat(errChunks).toString("utf-8"),
+          exitCode: code ?? 1,
+        })
+      })
+    })
+  }
+
+  /** Current status snapshot (used by Doctor command). */
+  getStatus(): OpenCodeStatus {
+    return {
+      available: this._available,
+      version: this._version,
+      serverRunning: this._serverReady && !!this._serverProcess && !this._serverProcess.killed,
+      serverPid: this._serverPid,
+      lastUsed: this._lastUsed,
+      idleTtlMs: this._idleTtlMs,
+      mode: this._mode,
+    }
+  }
+
+  /** Stop the server and clean up timers. */
+  dispose(): void {
+    this._disposed = true
+    this._stopServer()
+    if (this._idleTimer) {
+      clearInterval(this._idleTimer)
+      this._idleTimer = undefined
+    }
+  }
+
+  // --- private ---------------------------------------------------------------
+
+  /** Run `opencode --version` and return trimmed stdout. */
+  private _execVersion(): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      this._execFileFn(
+        "opencode",
+        ["--version"],
+        { timeout: VERSION_CHECK_TIMEOUT_MS },
+        (error, stdout, _stderr) => {
+          if (error) return reject(error)
+          resolve(stdout.trim())
+        },
+      )
+    })
+  }
+
+  /** Spawn `opencode serve` and wait until it's ready (or timeout). */
+  private async _startServer(): Promise<void> {
+    logInfo(`Starting opencode serve on port ${this._port}...`)
+
+    try {
+      const proc = this._spawnFn(
+        "opencode",
+        ["serve", "--port", String(this._port)],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      )
+
+      this._serverProcess = proc
+      this._serverPid = proc.pid
+
+      // Wait for the server to signal readiness (look for "listening" in stdout/stderr)
+      // or a reasonable timeout.
+      await this._waitForReady(proc)
+
+      this._serverReady = true
+      this._mode = "server"
+      this._touch()
+      this._startIdleTimer()
+
+      logInfo(`opencode serve started (pid=${proc.pid})`)
+
+      // Handle unexpected exit
+      proc.on("close", (code) => {
+        if (!this._disposed) {
+          logWarn(`opencode serve exited unexpectedly (code=${code})`)
+          this._serverReady = false
+          this._serverProcess = undefined
+          this._serverPid = undefined
+        }
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      logError(`Failed to start opencode serve: ${msg}`)
+      logInfo("Falling back to CLI mode")
+      this._serverReady = false
+      this._serverProcess = undefined
+      this._serverPid = undefined
+      this._mode = "cli"
+    }
+  }
+
+  /** Wait for the server process to be ready or timeout after 15s. */
+  private _waitForReady(proc: ChildProcess): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        // Even if we didn't see "listening", if the process is alive we assume ready
+        if (!proc.killed && proc.exitCode === null) {
+          resolve()
+        } else {
+          reject(new Error("opencode serve failed to start within timeout"))
+        }
+      }, 15_000)
+
+      const onData = (data: Buffer) => {
+        const text = data.toString("utf-8")
+        if (/listen/i.test(text) || /ready/i.test(text) || /started/i.test(text)) {
+          clearTimeout(timeout)
+          proc.stdout?.removeListener("data", onData)
+          proc.stderr?.removeListener("data", onDataErr)
+          resolve()
+        }
+      }
+
+      const onDataErr = (data: Buffer) => {
+        const text = data.toString("utf-8")
+        if (/listen/i.test(text) || /ready/i.test(text) || /started/i.test(text)) {
+          clearTimeout(timeout)
+          proc.stdout?.removeListener("data", onData)
+          proc.stderr?.removeListener("data", onDataErr)
+          resolve()
+        }
+      }
+
+      proc.stdout?.on("data", onData)
+      proc.stderr?.on("data", onDataErr)
+
+      proc.on("error", (err) => {
+        clearTimeout(timeout)
+        reject(err)
+      })
+
+      proc.on("close", (code) => {
+        clearTimeout(timeout)
+        reject(new Error(`opencode serve exited with code ${code}`))
+      })
+    })
+  }
+
+  /** Update the last-used timestamp (resets idle timer). */
+  private _touch(): void {
+    this._lastUsed = Date.now()
+  }
+
+  /** Start the periodic idle check. */
+  private _startIdleTimer(): void {
+    if (this._idleTimer) return
+
+    this._idleTimer = setInterval(() => {
+      if (!this._lastUsed) return
+      const elapsed = Date.now() - this._lastUsed
+      if (elapsed >= this._idleTtlMs) {
+        logInfo(`opencode serve idle for ${Math.round(elapsed / 1000)}s — stopping`)
+        this._stopServer()
+      }
+    }, IDLE_CHECK_INTERVAL_MS)
+  }
+
+  /** Kill the server process and reset state. */
+  private _stopServer(): void {
+    if (this._serverProcess && !this._serverProcess.killed) {
+      logInfo(`Stopping opencode serve (pid=${this._serverPid})`)
+      this._serverProcess.kill("SIGTERM")
+    }
+    this._serverReady = false
+    this._serverProcess = undefined
+    this._serverPid = undefined
+
+    if (this._idleTimer) {
+      clearInterval(this._idleTimer)
+      this._idleTimer = undefined
+    }
+  }
+}
