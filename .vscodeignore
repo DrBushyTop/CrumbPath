@@ -18,4 +18,5 @@ tsconfig.test.json
 **/*.map
 **/*.ts
 !dist/**
+!resources/**
 **/.vscode-test.*

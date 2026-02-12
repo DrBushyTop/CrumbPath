@@ -143,19 +143,19 @@ Verification
 
 ## 9) Security + Permissions (Walkthrough Agent)
 
-- [ ] Bundle an OpenCode config directory with a dedicated `walkthrough` agent.
+- [x] Bundle an OpenCode config directory with a dedicated `walkthrough` agent.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L53`
-- [ ] Agent permissions locked down:
+- [x] Agent permissions locked down:
   - allow edits only under `.crumbpath/**`
   - deny `bash`
   - deny `external_directory`
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L71` `docs/walkthrough-extension/open-questions.md#L131`
-- [ ] Ensure the extension (not OpenCode) writes to VS Code extension storage.
+- [x] Ensure the extension (not OpenCode) writes to VS Code extension storage.
   - Spec: `docs/walkthrough-extension/open-questions.md#L131` `docs/walkthrough-extension/opencode-integration.md#L111`
 
 Verification
 
-- [ ] Unit test (config): ensure bundled agent config denies edits outside `.crumbpath/**`.
+- [x] Unit test (config): ensure bundled agent config denies edits outside `.crumbpath/**`.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L71`
 
 ## 10) Commands + Settings

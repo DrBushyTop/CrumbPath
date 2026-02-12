@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agent": {
+    "walkthrough": {
+      "description": "Generate codebase walkthrough artifacts",
+      "permission": {
+        "edit": {
+          "*": "deny",
+          ".crumbpath/**": "allow"
+        },
+        "bash": "deny",
+        "external_directory": "deny",
+        "task": {
+          "*": "deny",
+          "explore": "allow",
+          "general": "allow"
+        }
+      }
+    }
+  }
+}
