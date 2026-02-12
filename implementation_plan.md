@@ -23,13 +23,23 @@ Verification
 
 - [x] Implement TypeScript types for the walkthrough JSON schema (`nodes`, `edges`, `steps`, fingerprints, analysisContext).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20`
+- [ ] Extend the walkthrough types to support guided editor UX (backwards compatible):
+  - `nodes[].targets?[]` (definition/callsite/related)
+  - `nodes[].summaryMd?`
+  - `steps[].focus?` + optional `steps[].substeps?[]`
+  - `edges[].id?` (optional stable edge identity)
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L43`
 - [x] Add JSON schema validation at load time (reject invalid walkthroughs with actionable errors).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20` `docs/walkthrough-extension/verification-plan.md#L35`
+- [ ] Update JSON schema validation to accept the new optional guided-UX fields and still accept older artifacts.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L45`
 
 Verification
 
 - [x] Unit tests: invalid JSON rejected; minimal valid JSON loads.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L33`
+- [ ] Unit tests: artifacts with `targets/summaryMd/focus/substeps` validate and load.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L43`
 
 ## 2) Walkthrough Store (Repo + Drafts)
 
@@ -63,6 +73,11 @@ Verification
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L104` `docs/walkthrough-extension/v1-scope.md#L10`
 - [ ] Implement stepper UI (Next/Prev) showing `steps[].title` and `steps[].narrationMd`.
   - Spec: `docs/walkthrough-extension/v1-scope.md#L11`
+- [ ] Implement webview -> extension round-trip selection messages:
+  - node click -> focus node + navigate
+  - edge click -> navigate to best callsite target
+  - step change -> navigate to step focus target
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L184`
 - [ ] Implement a stable ASCII fallback view toggle (optional for V1, but keep generator easy).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L153` `docs/walkthrough-extension/v1-scope.md#L17`
 
@@ -70,13 +85,22 @@ Verification
 
 - [ ] Extension Host integration test: open viewer renders and stepper Next/Prev updates state.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L70`
+- [ ] Extension Host integration test: clicking a node/edge in the webview posts a message and triggers navigation.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L184`
 
 ## 5) Navigator (file/range + symbol fallback)
 
 - [x] Implement `Navigator` that opens `node.file` and reveals `node.range` (range-first).
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L16` `docs/walkthrough-extension/walkthrough-format.md#L39`
+- [ ] Extend `Navigator` to navigate via `node.targets[]` when present (prefer definition for node focus; prefer callsite for edge focus).
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L48`
 - [x] If `range` is stale, fall back to symbol lookup and navigate to the best match.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L17` `docs/walkthrough-extension/extension-architecture.md#L101`
+- [ ] Implement deterministic Next/Prev target ordering:
+  - step focus target (via `steps[].focus` if present)
+  - then optional `steps[].substeps` targets
+  - fallback ordering when focus/substeps missing (use `steps[].nodeIds` order + node primary target)
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L36`
 - [x] Prefer VS Code language features (symbols/definitions/call hierarchy) over heuristics.
   - Spec: `docs/walkthrough-extension/overview.md#L7` `docs/walkthrough-extension/extension-architecture.md#L132`
 
@@ -84,6 +108,46 @@ Verification
 
 - [x] Extension Host integration test: clicking a node opens expected file and selection.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L67`
+- [ ] Unit tests: target selection logic (node primary target, edge callsite target, step focus ordering).
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L38`
+
+## 5b) Editor Guidance (Decorations + Hover/Peek + CodeLens)
+
+- [ ] Implement a shared guidance state store/controller that syncs:
+  - Tree selection
+  - Webview selection
+  - Graph selection
+  - Editor focus
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L20`
+- [ ] Implement editor decorations:
+  - focus target highlight + gutter marker
+  - subtle highlights for other nodes in the active step
+  - drift-aware styles for `moved/missing` (non-color cue required)
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L142`
+- [ ] Implement hover notes on highlighted ranges (compact Markdown + command links).
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L156`
+- [ ] Implement `Walkthrough: Peek Step Notes` command that shows `steps[].narrationMd` in a peek view.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L165`
+- [ ] Implement CodeLens on the focus node (Step indicator + Next/Prev + Open Viewer + Show In Graph).
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L169`
+- [ ] Implement minimal focus pulse animation (single pulse on focus change) guarded by settings + reduced motion.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L178`
+- [ ] Add settings:
+  - `opencodeWalkthrough.followCursor` (default off)
+  - `opencodeWalkthrough.enableFocusPulse` (default on)
+  - `opencodeWalkthrough.showHoverNotes` (default on)
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L190`
+
+Verification
+
+- [ ] Unit tests: decoration range computation for an active step + focus target.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L142`
+- [ ] Extension Host integration test: focus navigation applies selection and highlights (best-effort; assert via `vscode.executeHoverProvider` on focus range).
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L156`
+- [ ] Extension Host integration test: `vscode.executeCodeLensProvider` returns walkthrough CodeLens on focus node.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L169`
+- [ ] Extension Host integration test: `Walkthrough: Peek Step Notes` command opens peek and includes step narration text.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L165`
 
 ## 6) Drift Detector (+ Full Re-analysis Signal)
 
@@ -132,6 +196,12 @@ Verification
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L37` `docs/walkthrough-extension/extension-architecture.md#L86`
 - [x] Fallback to CLI mode if server start fails.
   - Spec: `docs/walkthrough-extension/opencode-integration.md#L19`
+- [ ] Extend walkthrough generation/regeneration requests to *ask for* optional guided-UX fields when supported:
+  - `nodes[].targets`, `nodes[].summaryMd`
+  - `steps[].focus` and optional `steps[].substeps`
+  - (optional) stable `edges[].id`
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L43`
+  - Note: treat these as best-effort; extension must degrade gracefully when missing.
 
 Verification
 
@@ -140,6 +210,8 @@ Verification
   - server lifecycle status
   - directory routing sanity check
   - Spec: `docs/walkthrough-extension/verification-plan.md#L13`
+- [ ] Integration test (fixture / stubbed OpenCode response): walkthrough JSON including `targets/focus/summaryMd` loads and navigation prefers `targets`.
+  - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L48`
 
 ## 9) Security + Permissions (Walkthrough Agent)
 
