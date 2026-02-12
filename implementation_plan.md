@@ -73,16 +73,16 @@ Verification
 
 ## 5) Navigator (file/range + symbol fallback)
 
-- [ ] Implement `Navigator` that opens `node.file` and reveals `node.range` (range-first).
+- [x] Implement `Navigator` that opens `node.file` and reveals `node.range` (range-first).
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L16` `docs/walkthrough-extension/walkthrough-format.md#L39`
-- [ ] If `range` is stale, fall back to symbol lookup and navigate to the best match.
+- [x] If `range` is stale, fall back to symbol lookup and navigate to the best match.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L17` `docs/walkthrough-extension/extension-architecture.md#L101`
-- [ ] Prefer VS Code language features (symbols/definitions/call hierarchy) over heuristics.
+- [x] Prefer VS Code language features (symbols/definitions/call hierarchy) over heuristics.
   - Spec: `docs/walkthrough-extension/overview.md#L7` `docs/walkthrough-extension/extension-architecture.md#L132`
 
 Verification
 
-- [ ] Extension Host integration test: clicking a node opens expected file and selection.
+- [x] Extension Host integration test: clicking a node opens expected file and selection.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L67`
 
 ## 6) Drift Detector (+ Full Re-analysis Signal)
