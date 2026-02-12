@@ -14,6 +14,20 @@ const VERSION_CHECK_TIMEOUT_MS = 5_000
 /** Default port for `opencode serve`. */
 const DEFAULT_PORT = 13749
 
+/**
+ * Options for `runCli()` that support streaming stdout/stderr and cancellation.
+ */
+export interface RunCliOptions {
+  /** Extra environment variables merged into the spawn env. */
+  env?: Record<string, string>
+  /** VS Code CancellationToken — when cancelled, the spawned process is killed. */
+  cancellation?: vscode.CancellationToken
+  /** Callback invoked for each stdout chunk. */
+  onStdout?: (data: string) => void
+  /** Callback invoked for each stderr chunk. */
+  onStderr?: (data: string) => void
+}
+
 // ---------------------------------------------------------------------------
 // Guided UX instruction block
 // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
@@ -70,6 +84,7 @@ export interface WalkthroughRequestOptions {
 export interface OpenCodeStatus {
   available: boolean
   version: string | undefined
+  availabilityError: string | undefined
   serverRunning: boolean
   serverPid: number | undefined
   lastUsed: number | undefined
@@ -102,6 +117,7 @@ export class OpenCodeBridge implements vscode.Disposable {
   // --- state -----------------------------------------------------------------
   private _available = false
   private _version: string | undefined
+  private _availabilityError: string | undefined
   private _serverProcess: ChildProcess | undefined
   private _serverPid: number | undefined
   private _lastUsed: number | undefined
@@ -117,16 +133,27 @@ export class OpenCodeBridge implements vscode.Disposable {
   private _spawnFn: SpawnFn
   private _execFileFn: ExecFileFn
 
+  /** Bundled OpenCode config directory (set via constructor). */
+  private _configDir: string | undefined
+
   constructor(opts?: {
     idleTtlMs?: number
     port?: number
     spawnFn?: SpawnFn
     execFileFn?: ExecFileFn
+    /** Absolute path to the bundled OpenCode config directory. */
+    configDir?: string
   }) {
     this._idleTtlMs = opts?.idleTtlMs ?? DEFAULT_IDLE_TTL_MS
     this._port = opts?.port ?? DEFAULT_PORT
     this._spawnFn = opts?.spawnFn ?? spawn
     this._execFileFn = opts?.execFileFn ?? (execFile as unknown as ExecFileFn)
+    this._configDir = opts?.configDir
+  }
+
+  /** The configured OpenCode config directory, if any. */
+  get configDir(): string | undefined {
+    return this._configDir
   }
 
   // --- public API ------------------------------------------------------------
@@ -137,12 +164,14 @@ export class OpenCodeBridge implements vscode.Disposable {
       const version = await this._execVersion()
       this._available = true
       this._version = version
+      this._availabilityError = undefined
       logInfo(`opencode available: ${version}`)
       return true
     } catch (err) {
       this._available = false
       this._version = undefined
       const msg = err instanceof Error ? err.message : String(err)
+      this._availabilityError = msg
       logWarn(`opencode not available: ${msg}`)
       return false
     }
@@ -200,25 +229,62 @@ export class OpenCodeBridge implements vscode.Disposable {
   /**
    * CLI fallback: spawn `opencode` with arbitrary args, cwd set to `directory`.
    * Returns { stdout, stderr, exitCode }.
+   *
+   * Automatically sets `OPENCODE_CONFIG_DIR` in the spawn environment when
+   * a config directory was provided to the constructor.
+   *
+   * @param directory - Working directory for the spawned process.
+   * @param args - Arguments to pass to `opencode`.
+   * @param opts - Optional streaming callbacks, cancellation token, and extra env.
    */
   async runCli(
     directory: string,
     args: string[],
+    opts?: RunCliOptions,
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     return new Promise((resolve, reject) => {
       const chunks: Buffer[] = []
       const errChunks: Buffer[] = []
 
+      // Build spawn environment: inherit process env, add config dir, merge extras
+      const spawnEnv: Record<string, string | undefined> = {
+        ...process.env,
+        ...(this._configDir ? { OPENCODE_CONFIG_DIR: this._configDir } : {}),
+        ...(opts?.env ?? {}),
+      }
+
       const proc = this._spawnFn("opencode", args, {
         cwd: directory,
         stdio: ["ignore", "pipe", "pipe"],
+        env: spawnEnv,
       })
 
-      proc.stdout?.on("data", (d: Buffer) => chunks.push(d))
-      proc.stderr?.on("data", (d: Buffer) => errChunks.push(d))
+      // Wire cancellation: kill the process when the token fires
+      let cancelDisposable: vscode.Disposable | undefined
+      if (opts?.cancellation) {
+        if (opts.cancellation.isCancellationRequested) {
+          proc.kill?.("SIGTERM")
+        }
+        cancelDisposable = opts.cancellation.onCancellationRequested(() => {
+          proc.kill?.("SIGTERM")
+        })
+      }
 
-      proc.on("error", (err) => reject(err))
+      proc.stdout?.on("data", (d: Buffer) => {
+        chunks.push(d)
+        opts?.onStdout?.(d.toString("utf-8"))
+      })
+      proc.stderr?.on("data", (d: Buffer) => {
+        errChunks.push(d)
+        opts?.onStderr?.(d.toString("utf-8"))
+      })
+
+      proc.on("error", (err) => {
+        cancelDisposable?.dispose()
+        reject(err)
+      })
       proc.on("close", (code) => {
+        cancelDisposable?.dispose()
         resolve({
           stdout: Buffer.concat(chunks).toString("utf-8"),
           stderr: Buffer.concat(errChunks).toString("utf-8"),
@@ -263,12 +329,18 @@ export class OpenCodeBridge implements vscode.Disposable {
     return {
       available: this._available,
       version: this._version,
+      availabilityError: this._availabilityError,
       serverRunning: this._serverReady && !!this._serverProcess && !this._serverProcess.killed,
       serverPid: this._serverPid,
       lastUsed: this._lastUsed,
       idleTtlMs: this._idleTtlMs,
       mode: this._mode,
     }
+  }
+
+  /** The configured port for `opencode serve`. */
+  get port(): number {
+    return this._port
   }
 
   /** Stop the server and clean up timers. */
@@ -303,10 +375,16 @@ export class OpenCodeBridge implements vscode.Disposable {
     logInfo(`Starting opencode serve on port ${this._port}...`)
 
     try {
+      // Build spawn environment: inherit process env, add config dir
+      const spawnEnv: Record<string, string | undefined> = {
+        ...process.env,
+        ...(this._configDir ? { OPENCODE_CONFIG_DIR: this._configDir } : {}),
+      }
+
       const proc = this._spawnFn(
         "opencode",
         ["serve", "--port", String(this._port)],
-        { stdio: ["ignore", "pipe", "pipe"] },
+        { stdio: ["ignore", "pipe", "pipe"], env: spawnEnv },
       )
 
       this._serverProcess = proc

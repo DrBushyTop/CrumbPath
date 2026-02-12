@@ -1,0 +1,58 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "CrumbPath: Extension (Dev Host)",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "args": [
+        "--disable-extensions",
+        "--extensionDevelopmentPath=${workspaceFolder}"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/dist/**/*.js"
+      ],
+      "preLaunchTask": "CrumbPath: build"
+    },
+    {
+      "name": "CrumbPath: Extension (Dev Host + Fixture Workspace)",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "args": [
+        "--disable-extensions",
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "${workspaceFolder}/src/test/fixtures/sample-workspace"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/dist/**/*.js"
+      ],
+      "preLaunchTask": "CrumbPath: build"
+    },
+    {
+      "name": "CrumbPath: Extension (Dev Host + PT Workspace)",
+      "type": "extensionHost",
+      "request": "launch",
+      "runtimeExecutable": "${execPath}",
+      "args": [
+        "--new-window",
+        "--disable-extensions",
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "${input:paintrackerWorkspacePath}"
+      ],
+      "outFiles": [
+        "${workspaceFolder}/dist/**/*.js"
+      ],
+      "preLaunchTask": "CrumbPath: build"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "paintrackerWorkspacePath",
+      "type": "promptString",
+      "description": "Path to the workspace folder or .code-workspace file to open in the Extension Development Host",
+      "default": "/Users/pasi/Code/Omat/PainTracker"
+    }
+  ]
+}

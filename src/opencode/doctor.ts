@@ -18,6 +18,14 @@ export async function runDoctor(bridge: OpenCodeBridge): Promise<void> {
   channel.appendLine("=== CrumbPath Doctor ===")
   channel.appendLine("")
 
+  // 0. Environment snapshot
+  channel.appendLine("## environment")
+  channel.appendLine(`  platform: ${process.platform}`)
+  channel.appendLine(`  remote:   ${vscode.env.remoteName ?? "local"}`)
+  channel.appendLine(`  shell:    ${vscode.env.shell ?? "unknown"}`)
+  channel.appendLine(`  PATH:     ${process.env.PATH ?? ""}`)
+  channel.appendLine("")
+
   // 1. Availability
   channel.appendLine("## opencode availability")
   const available = await bridge.checkAvailable()
@@ -28,8 +36,12 @@ export async function runDoctor(bridge: OpenCodeBridge): Promise<void> {
     channel.appendLine(`  version: ${status.version}`)
   } else {
     channel.appendLine(`  ✗ opencode NOT found`)
-    channel.appendLine(`  Install opencode and ensure it is on PATH.`)
-    channel.appendLine(`  See: https://opencode.ai`)
+    if (status.availabilityError) {
+      channel.appendLine(`  error: ${status.availabilityError}`)
+    }
+    channel.appendLine("  Install opencode and ensure it is on PATH for the VS Code extension host.")
+    channel.appendLine("  If it works in your terminal but not here, launch VS Code from that terminal so it inherits PATH.")
+    channel.appendLine("  See: https://opencode.ai")
   }
   channel.appendLine("")
 

@@ -31,16 +31,28 @@ describe("runDoctor()", () => {
     capturedLines = []
     // Monkey-patch createOutputChannel on the mocked vscode to capture lines
     origCreateOutputChannel = vscode.window.createOutputChannel
-    ;(vscode.window as any).createOutputChannel = () => ({
-      appendLine: (line: string) => capturedLines.push(line),
-      show: () => {},
-      dispose: () => {},
-    })
+    const win = vscode.window as unknown as {
+      createOutputChannel: typeof vscode.window.createOutputChannel
+    }
+    win.createOutputChannel = ((_: string) =>
+      ({
+        name: "CrumbPath Doctor (test)",
+        append: () => {},
+        appendLine: (line: string) => capturedLines.push(line),
+        clear: () => {},
+        replace: () => {},
+        show: () => {},
+        hide: () => {},
+        dispose: () => {},
+      }) as unknown as vscode.OutputChannel) as unknown as typeof vscode.window.createOutputChannel
   })
 
   afterEach(() => {
     bridge?.dispose()
-    ;(vscode.window as any).createOutputChannel = origCreateOutputChannel
+    const win = vscode.window as unknown as {
+      createOutputChannel: typeof vscode.window.createOutputChannel
+    }
+    win.createOutputChannel = origCreateOutputChannel
   })
 
   it("prints availability info when opencode is found", async () => {
@@ -85,10 +97,13 @@ describe("runDoctor()", () => {
     bridge = new OpenCodeBridge({ execFileFn })
 
     // Set up mock workspace folders
-    const original = (vscode.workspace as any).workspaceFolders
-    ;(vscode.workspace as any).workspaceFolders = [
+    const ws = vscode.workspace as unknown as {
+      workspaceFolders: vscode.WorkspaceFolder[] | undefined
+    }
+    const original = ws.workspaceFolders
+    ws.workspaceFolders = [
       {
-        uri: { fsPath: "/test/project" },
+        uri: { fsPath: "/test/project" } as unknown as vscode.Uri,
         name: "project",
         index: 0,
       },
@@ -97,7 +112,7 @@ describe("runDoctor()", () => {
     try {
       await runDoctor(bridge)
     } finally {
-      ;(vscode.workspace as any).workspaceFolders = original
+      ws.workspaceFolders = original
     }
 
     const output = capturedLines.join("\n")
@@ -110,13 +125,16 @@ describe("runDoctor()", () => {
     bridge = new OpenCodeBridge({ execFileFn })
 
     // Ensure no workspace folders
-    const original = (vscode.workspace as any).workspaceFolders
-    ;(vscode.workspace as any).workspaceFolders = undefined
+    const ws = vscode.workspace as unknown as {
+      workspaceFolders: vscode.WorkspaceFolder[] | undefined
+    }
+    const original = ws.workspaceFolders
+    ws.workspaceFolders = undefined
 
     try {
       await runDoctor(bridge)
     } finally {
-      ;(vscode.workspace as any).workspaceFolders = original
+      ws.workspaceFolders = original
     }
 
     const output = capturedLines.join("\n")

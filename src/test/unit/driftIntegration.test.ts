@@ -16,7 +16,7 @@ import { tmpdir } from "node:os"
 import { readFileSync } from "node:fs"
 import { parseWalkthroughJson } from "../../walkthrough/parseWalkthrough.js"
 import { computeNodeDrift, detectFlowChanges } from "../../walkthrough/drift.js"
-import { computeReanalysisSignal, type ReanalysisInput } from "../../walkthrough/reanalysis.js"
+import { computeReanalysisSignal } from "../../walkthrough/reanalysis.js"
 import { stableHash } from "../../walkthrough/hash.js"
 import type { Walkthrough, WalkthroughNode, WalkthroughEdge } from "../../walkthrough/types.js"
 

@@ -172,9 +172,8 @@ export class WalkthroughWebview implements vscode.Disposable {
         enableScripts: true,
         retainContextWhenHidden: true,
         localResourceRoots: [
-          // Allow loading from dist/ (bundled mermaid) and node_modules/
+          // Allow loading from dist/ (bundled extension + vendored mermaid)
           vscode.Uri.joinPath(this._extensionUri, "dist"),
-          vscode.Uri.joinPath(this._extensionUri, "node_modules"),
         ],
       },
     )
@@ -352,12 +351,10 @@ export class WalkthroughWebview implements vscode.Disposable {
     // Generate a nonce for CSP
     const nonce = getNonce()
 
-    // Resolve the local mermaid script URI
+    // Resolve the local mermaid script URI (vendored into dist/ by esbuild.js)
     const mermaidUri = webview.asWebviewUri(
       vscode.Uri.joinPath(
         this._extensionUri,
-        "node_modules",
-        "mermaid",
         "dist",
         "mermaid.min.js",
       ),

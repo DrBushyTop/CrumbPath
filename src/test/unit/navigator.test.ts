@@ -22,7 +22,6 @@ import type { WalkthroughNode } from "../../walkthrough/types.js"
 
 // We import vscode indirectly through the navigator module (aliased to mock)
 import { navigateToNode } from "../../navigator/navigator.js"
-import type { NavigationResult } from "../../navigator/navigator.js"
 
 // ---- Helpers --------------------------------------------------------------
 
@@ -38,9 +37,25 @@ function makeNode(overrides: Partial<WalkthroughNode> = {}): WalkthroughNode {
 }
 
 /** Create a mock workspace root URI. */
-function workspaceRoot() {
+function workspaceRoot(): import("vscode").Uri {
   // The mock Uri.joinPath will concatenate paths with /
-  return { fsPath: "/workspace", toString: () => "/workspace", scheme: "file", path: "/workspace" }
+  return {
+    fsPath: "/workspace",
+    toString: () => "/workspace",
+    scheme: "file",
+    path: "/workspace",
+  } as unknown as import("vscode").Uri
+}
+
+type ShowTextDocumentOptionsLike = {
+  selection?: {
+    start: { line: number }
+    end: { line: number }
+  }
+}
+
+type VscodeRangeLike = {
+  start: { line: number }
 }
 
 /** Create a mock DocumentSymbol (matching the VS Code shape). */
@@ -72,7 +87,7 @@ describe("Navigator", () => {
 
   it("returns no-file when node has no file property", async () => {
     const node = makeNode({ file: undefined })
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
     expect(result.status).toBe("no-file")
     if (result.status === "no-file") {
       expect(result.nodeId).toBe("test-node")
@@ -87,7 +102,7 @@ describe("Navigator", () => {
     })
 
     const node = makeNode({ file: "src/missing.ts" })
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
     expect(result.status).toBe("file-not-found")
     if (result.status === "file-not-found") {
       expect(result.file).toBe("src/missing.ts")
@@ -111,7 +126,7 @@ describe("Navigator", () => {
       getText: () => "",
     }))
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("ok")
     if (result.status === "ok") {
@@ -119,14 +134,14 @@ describe("Navigator", () => {
     }
 
     // Verify showTextDocument was called with selection
-    const opts = _getLastShowOptions() as any
+    const opts = _getLastShowOptions() as unknown as ShowTextDocumentOptionsLike
     expect(opts).toBeDefined()
     expect(opts.selection).toBeDefined()
-    expect(opts.selection.start.line).toBe(5)
-    expect(opts.selection.end.line).toBe(10)
+    expect(opts.selection!.start.line).toBe(5)
+    expect(opts.selection!.end.line).toBe(10)
 
     // Verify revealRange was called
-    const revealed = _getLastRevealedRange() as any
+    const revealed = _getLastRevealedRange() as unknown as VscodeRangeLike
     expect(revealed).toBeDefined()
     expect(revealed.start.line).toBe(5)
   })
@@ -154,7 +169,7 @@ describe("Navigator", () => {
       makeDocumentSymbol("handleLogin", SymbolKind.Function, 10, 20),
     ])
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("ok")
     if (result.status === "ok") {
@@ -162,8 +177,8 @@ describe("Navigator", () => {
     }
 
     // Selection should be at the symbol's selectionRange
-    const opts = _getLastShowOptions() as any
-    expect(opts.selection.start.line).toBe(10)
+    const opts = _getLastShowOptions() as unknown as ShowTextDocumentOptionsLike
+    expect(opts.selection!.start.line).toBe(10)
   })
 
   // -- Zero-span range triggers fallback ------------------------------------
@@ -187,7 +202,7 @@ describe("Navigator", () => {
       makeDocumentSymbol("doWork", SymbolKind.Function, 3, 8),
     ])
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("ok")
     if (result.status === "ok") {
@@ -209,7 +224,7 @@ describe("Navigator", () => {
       getText: () => "",
     }))
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("ok")
     if (result.status === "ok") {
@@ -236,7 +251,7 @@ describe("Navigator", () => {
       makeDocumentSymbol("otherFunction", SymbolKind.Function, 1, 5),
     ])
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("symbol-not-found")
     if (result.status === "symbol-not-found") {
@@ -260,7 +275,7 @@ describe("Navigator", () => {
 
     _setCommandResult("vscode.executeDocumentSymbolProvider", [])
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("symbol-not-found")
   })
@@ -300,7 +315,7 @@ describe("Navigator", () => {
       otherRender,
     ])
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("ok")
     if (result.status === "ok") {
@@ -308,8 +323,8 @@ describe("Navigator", () => {
     }
 
     // Should pick the render inside UserProfile (line 20), not the standalone one (line 60)
-    const opts = _getLastShowOptions() as any
-    expect(opts.selection.start.line).toBe(20)
+    const opts = _getLastShowOptions() as unknown as ShowTextDocumentOptionsLike
+    expect(opts.selection!.start.line).toBe(20)
   })
 
   // -- Symbol provider returns undefined ------------------------------------
@@ -329,7 +344,7 @@ describe("Navigator", () => {
     // Simulate a language that doesn't provide document symbols
     _setCommandResult("vscode.executeDocumentSymbolProvider", undefined)
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("symbol-not-found")
   })
@@ -356,7 +371,7 @@ describe("Navigator", () => {
       makeDocumentSymbol("boundaryFunc", SymbolKind.Function, 5, 10),
     ])
 
-    const result = await navigateToNode(node, workspaceRoot() as any)
+    const result = await navigateToNode(node, workspaceRoot())
 
     expect(result.status).toBe("ok")
     if (result.status === "ok") {

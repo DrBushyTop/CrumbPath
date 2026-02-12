@@ -44,7 +44,8 @@
     "commands": [
       {
         "command": "crumbpath.generate",
-        "title": "CrumbPath: Generate Walkthrough"
+        "title": "CrumbPath: Generate Walkthrough",
+        "icon": "$(add)"
       },
       {
         "command": "crumbpath.open",
@@ -124,9 +125,14 @@
     "menus": {
       "view/title": [
         {
+          "command": "crumbpath.generate",
+          "when": "view == crumbpath.walkthroughs",
+          "group": "navigation@0"
+        },
+        {
           "command": "crumbpath.refreshWalkthroughs",
           "when": "view == crumbpath.walkthroughs",
-          "group": "navigation"
+          "group": "navigation@1"
         }
       ]
     }

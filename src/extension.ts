@@ -1,6 +1,8 @@
 import * as vscode from "vscode"
 import { initLogChannel, logInfo, logWarn } from "./log.js"
 import { OpenCodeBridge } from "./opencode/bridge.js"
+import { getOpenCodeConfigDir } from "./opencode/configDir.js"
+import { runGenerate } from "./opencode/generate.js"
 import { runDoctor } from "./opencode/doctor.js"
 import { WalkthroughStore } from "./walkthrough/store.js"
 import { WalkthroughTreeProvider, type RevealNodePayload } from "./walkthrough/treeView.js"
@@ -20,6 +22,7 @@ import {
   DecorationManager,
   registerHoverProvider,
   registerCodeLensProvider,
+  registerCursorFollower,
   registerPeekStepNotes,
 } from "./guidance/index.js"
 
@@ -89,7 +92,8 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(store)
 
   // --- OpenCode Bridge -------------------------------------------------------
-  bridge = new OpenCodeBridge()
+  const configDir = getOpenCodeConfigDir(context.extensionPath)
+  bridge = new OpenCodeBridge({ configDir })
   context.subscriptions.push(bridge)
 
   // Check availability on activation (non-blocking)
@@ -182,6 +186,10 @@ export function activate(context: vscode.ExtensionContext) {
   // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L165
   context.subscriptions.push(registerPeekStepNotes(guidanceController, context))
 
+  // --- Cursor Follower (follow cursor into highlighted ranges) -------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L192
+  context.subscriptions.push(registerCursorFollower(guidanceController))
+
   // Handle round-trip messages from the webview
   // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L184
   webviewViewer.onDidReceiveMessage((msg: WebviewToExtMessage) => {
@@ -204,48 +212,28 @@ export function activate(context: vscode.ExtensionContext) {
 
   // --- Command: crumbpath.generate -------------------------------------------
   // Spec: docs/walkthrough-extension/extension-architecture.md#L45
-  // Minimal implementation: checks OpenCode availability, logs model override,
-  // and reports readiness. Does NOT start a real generation session yet.
+  // Full generation pipeline: prompt → name → save target → OpenCode run →
+  // parse → save → refresh → open viewer.
   context.subscriptions.push(
     vscode.commands.registerCommand("crumbpath.generate", async () => {
       logInfo("Command: crumbpath.generate")
 
-      // 1. Check availability
+      // Check availability first and show actionable error if missing
       const available = await bridge!.checkAvailable()
       if (!available) {
-        vscode.window.showErrorMessage(
-          "CrumbPath: `opencode` is not installed or not on PATH. " +
-            "Install it from https://opencode.ai and reload.",
-        )
+        await showOpenCodeUnavailableMessage(bridge!, {
+          context: "Generate Walkthrough",
+        })
         return
       }
 
-      // 2. Respect model override setting (read, log, but do not rewrite config)
-      const modelOverride = vscode.workspace
-        .getConfiguration("crumbpath")
-        .get<string>("model", "")
-      if (modelOverride) {
-        logInfo(`crumbpath.generate: model override active — "${modelOverride}"`)
-      } else {
-        logInfo("crumbpath.generate: using default OpenCode model")
-      }
-
-      // 3. Build the walkthrough prompt with guided-UX instruction block
-      // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
-      const userPrompt = "Generate a walkthrough for this codebase"
-      const fullPrompt = bridge!.buildWalkthroughPrompt(userPrompt)
-      const requestOptions = bridge!.buildWalkthroughRequestOptions()
-      logInfo(
-        `crumbpath.generate: prompt built (${fullPrompt.length} chars, ` +
-          `guidedUX fields: ${Object.entries(requestOptions.guidedUxFields).filter(([, v]) => v).map(([k]) => k).join(", ")})`,
-      )
-
-      // 4. Stub response until full generation is implemented
-      logInfo("crumbpath.generate: generation pipeline not yet wired")
-      vscode.window.showInformationMessage(
-        "CrumbPath: Generate Walkthrough is ready to use once OpenCode integration is complete." +
-          (modelOverride ? ` Model override: ${modelOverride}` : ""),
-      )
+      await runGenerate({
+        bridge: bridge!,
+        store: store!,
+        webviewViewer: webviewViewer!,
+        guidanceController,
+        treeProvider,
+      })
     }),
   )
 
@@ -576,16 +564,30 @@ async function checkOpenCodeAvailability(b: OpenCodeBridge): Promise<void> {
   if (!ok) {
     logWarn("opencode binary not found — walkthrough features will be unavailable")
 
-    const action = await vscode.window.showErrorMessage(
-      "CrumbPath: `opencode` is not installed or not on PATH. " +
-        "Walkthrough generation requires opencode. " +
-        "Install it from https://opencode.ai and reload.",
-      "Open Install Instructions",
-    )
+    await showOpenCodeUnavailableMessage(b, { context: "CrumbPath" })
+  }
+}
 
-    if (action === "Open Install Instructions") {
-      void vscode.env.openExternal(vscode.Uri.parse("https://opencode.ai"))
-    }
+async function showOpenCodeUnavailableMessage(
+  b: OpenCodeBridge,
+  opts: { context: string },
+): Promise<void> {
+  const status = b.getStatus()
+  const detail = status.availabilityError ? ` (${status.availabilityError})` : ""
+
+  const action = await vscode.window.showErrorMessage(
+    `CrumbPath: Can't find \`opencode\` in the VS Code extension host PATH${detail}. ` +
+      `This is required for ${opts.context}.`,
+    "Run Doctor",
+    "Open Install Instructions",
+  )
+
+  if (action === "Run Doctor") {
+    await runDoctor(b)
+  }
+
+  if (action === "Open Install Instructions") {
+    void vscode.env.openExternal(vscode.Uri.parse("https://opencode.ai"))
   }
 }
 

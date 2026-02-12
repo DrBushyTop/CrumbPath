@@ -112,7 +112,7 @@ export function _setOpenTextDocumentHandler(handler: (uri: unknown) => unknown) 
 const commands = {
   registerCommand: () => ({ dispose: () => {} }),
   getCommands: async () => [],
-  executeCommand: async (command: string, ...args: unknown[]) => {
+  executeCommand: async (command: string, ..._args: unknown[]) => {
     if (command in _commandResults) {
       return _commandResults[command]
     }
@@ -135,10 +135,26 @@ const window = {
   showInformationMessage: async () => undefined,
   showErrorMessage: async () => undefined,
   showWarningMessage: async () => undefined,
+  showInputBox: async () => undefined,
+  showQuickPick: async () => undefined,
   showTextDocument: async (doc: unknown, options?: unknown) => {
     _lastShownDocument = doc
     _lastShowOptions = options
     return mockEditor
+  },
+  withProgress: async (
+    _options: unknown,
+    task: (
+      progress: { report: (value: unknown) => void },
+      token: { isCancellationRequested: boolean; onCancellationRequested: () => { dispose: () => void } },
+    ) => Promise<unknown>,
+  ) => {
+    const progress = { report: () => {} }
+    const token = {
+      isCancellationRequested: false,
+      onCancellationRequested: () => ({ dispose: () => {} }),
+    }
+    return task(progress, token)
   },
   createTreeView: (_viewId: string, _options: unknown) => ({
     dispose: () => {},
@@ -189,6 +205,7 @@ const window = {
   }),
   activeTextEditor: undefined as unknown,
   onDidChangeActiveTextEditor: () => ({ dispose: () => {} }),
+  onDidChangeTextEditorSelection: () => ({ dispose: () => {} }),
 }
 
 const workspace = {
@@ -215,6 +232,7 @@ const workspace = {
       }
       return new Uint8Array()
     },
+    delete: async () => {},
   },
   openTextDocument: async (uri: unknown) => {
     if (_openTextDocumentHandler) {
@@ -339,6 +357,13 @@ const TextEditorRevealType = {
   AtTop: 3,
 }
 
+/** vscode.TextEditorSelectionChangeKind enum stub */
+const TextEditorSelectionChangeKind = {
+  Keyboard: 1,
+  Mouse: 2,
+  Command: 3,
+}
+
 const Range = MockRange
 const Position = MockPosition
 
@@ -443,6 +468,13 @@ const OverviewRulerLane = {
   Full: 7,
 }
 
+/** vscode.ProgressLocation enum stub */
+const ProgressLocation = {
+  SourceControl: 1,
+  Window: 10,
+  Notification: 15,
+}
+
 /** Mock ThemeColor */
 class MockThemeColor {
   constructor(public readonly id: string) {}
@@ -515,6 +547,7 @@ export {
   FileType,
   SymbolKind,
   TextEditorRevealType,
+  TextEditorSelectionChangeKind,
   Range,
   Position,
   RelativePattern,
@@ -526,6 +559,7 @@ export {
   TreeItemCollapsibleState,
   ViewColumn,
   OverviewRulerLane,
+  ProgressLocation,
   MarkdownString,
   CancellationToken,
   CodeLens,

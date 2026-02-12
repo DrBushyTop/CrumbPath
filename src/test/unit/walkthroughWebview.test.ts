@@ -88,7 +88,7 @@ describe("WalkthroughWebview", () => {
     expect(viewer.currentStepIndex).toBe(0)
   })
 
-  it("panel HTML contains mermaid local script reference", () => {
+  it("panel HTML contains mermaid local script reference from dist/", () => {
     const extensionUri = vscode.Uri.parse("/test/extension")
     const viewer = new WalkthroughWebview(extensionUri)
     const wt = makeWalkthrough()
@@ -97,7 +97,10 @@ describe("WalkthroughWebview", () => {
 
     const panel = viewer.panel as unknown as { webview: { html: string } }
     expect(panel.webview.html).toContain("mermaid")
-    expect(panel.webview.html).toContain("node_modules/mermaid/dist/mermaid.min.js")
+    // Mermaid is vendored into dist/ by the build step (esbuild.js copyVendoredAssets)
+    expect(panel.webview.html).toContain("dist/mermaid.min.js")
+    // Must NOT reference node_modules (excluded by .vscodeignore)
+    expect(panel.webview.html).not.toContain("node_modules")
     // Must not contain any remote CDN reference
     expect(panel.webview.html).not.toContain("cdn.jsdelivr.net")
     expect(panel.webview.html).not.toContain("unpkg.com")

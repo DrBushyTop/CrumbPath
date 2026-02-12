@@ -18,7 +18,7 @@ import {
   computeStepFocusTargets,
   computeAllFocusTargets,
 } from "../../navigator/targets.js"
-import type { WalkthroughNode, Walkthrough } from "../../walkthrough/types.js"
+import type { Walkthrough } from "../../walkthrough/types.js"
 
 // ---- Helpers --------------------------------------------------------------
 

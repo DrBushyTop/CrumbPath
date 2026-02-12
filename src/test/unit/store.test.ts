@@ -4,7 +4,7 @@
 //       docs/walkthrough-extension/extension-architecture.md#L7
 // ---------------------------------------------------------------------------
 
-import { describe, it, expect, beforeEach, vi } from "vitest"
+import { describe, it, expect, beforeEach } from "vitest"
 import { WalkthroughStore } from "../../walkthrough/store.js"
 import {
   workspace,

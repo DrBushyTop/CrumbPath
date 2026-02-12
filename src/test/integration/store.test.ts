@@ -27,7 +27,10 @@ suite("WalkthroughStore Integration", () => {
 
     const store = (await getStore()) as
       | undefined
-      | { loadRepoWalkthroughs: () => Promise<Array<{ name: string; source: string; walkthrough: any }>> }
+      | {
+          loadRepoWalkthroughs: () =>
+            Promise<Array<{ name: string; source: string; walkthrough: { version: string; prompt: string } }>>
+        }
     assert.ok(store, "WalkthroughStore should be available after activation")
 
     const results = await store!.loadRepoWalkthroughs()

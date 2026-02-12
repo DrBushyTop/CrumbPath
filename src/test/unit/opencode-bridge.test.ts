@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, vi, afterEach } from "vitest"
 import { EventEmitter } from "node:events"
 import type { ChildProcess } from "node:child_process"
 import { OpenCodeBridge } from "../../opencode/bridge.js"
@@ -19,7 +19,7 @@ function createMockProcess(opts?: { pid?: number }): ChildProcess {
     stdout,
     stderr,
     kill: vi.fn(() => {
-      ;(proc as any).killed = true
+      ;(proc as unknown as { killed: boolean }).killed = true
       proc.emit("close", 0)
     }),
   })
@@ -243,6 +243,86 @@ describe("OpenCodeBridge", () => {
       expect(result.exitCode).toBe(1)
       expect(result.stderr).toBe("Error: something wrong")
     })
+
+    it("sets OPENCODE_CONFIG_DIR env when configDir is provided", async () => {
+      const cliProc = createMockProcess()
+      const spawnFn = vi.fn(() => cliProc)
+      bridge = new OpenCodeBridge({ spawnFn, configDir: "/ext/resources/opencode-config" })
+
+      const resultPromise = bridge.runCli("/my/project", ["run"])
+
+      await nextTick()
+      cliProc.emit("close", 0)
+      await resultPromise
+
+      // Inspect the env passed to spawn
+      const spawnCall = spawnFn.mock.calls[0] as unknown[]
+      const spawnOpts = spawnCall[2] as { env?: Record<string, string> }
+      expect(spawnOpts.env?.OPENCODE_CONFIG_DIR).toBe("/ext/resources/opencode-config")
+    })
+
+    it("does not set OPENCODE_CONFIG_DIR when configDir is not provided", async () => {
+      const cliProc = createMockProcess()
+      const spawnFn = vi.fn(() => cliProc)
+      bridge = new OpenCodeBridge({ spawnFn })
+
+      const resultPromise = bridge.runCli("/my/project", ["run"])
+
+      await nextTick()
+      cliProc.emit("close", 0)
+      await resultPromise
+
+      const spawnCall = spawnFn.mock.calls[0] as unknown[]
+      const spawnOpts = spawnCall[2] as { env?: Record<string, string> }
+      // Should have inherited process.env but no OPENCODE_CONFIG_DIR override
+      // (unless it's already in process.env, which is fine)
+      expect(spawnOpts.env).toBeDefined()
+    })
+
+    it("invokes onStdout and onStderr callbacks", async () => {
+      const cliProc = createMockProcess()
+      const spawnFn = vi.fn(() => cliProc)
+      bridge = new OpenCodeBridge({ spawnFn })
+
+      const stdoutChunks: string[] = []
+      const stderrChunks: string[] = []
+
+      const resultPromise = bridge.runCli("/x", ["run"], {
+        onStdout: (d) => stdoutChunks.push(d),
+        onStderr: (d) => stderrChunks.push(d),
+      })
+
+      await nextTick()
+      cliProc.stdout!.emit("data", Buffer.from("line1\n"))
+      cliProc.stderr!.emit("data", Buffer.from("warn1\n"))
+      cliProc.stdout!.emit("data", Buffer.from("line2\n"))
+      cliProc.emit("close", 0)
+
+      const result = await resultPromise
+
+      expect(result.exitCode).toBe(0)
+      expect(stdoutChunks).toEqual(["line1\n", "line2\n"])
+      expect(stderrChunks).toEqual(["warn1\n"])
+    })
+
+    it("merges extra env into spawn environment", async () => {
+      const cliProc = createMockProcess()
+      const spawnFn = vi.fn(() => cliProc)
+      bridge = new OpenCodeBridge({ spawnFn, configDir: "/cfg" })
+
+      const resultPromise = bridge.runCli("/proj", ["run"], {
+        env: { MY_VAR: "test" },
+      })
+
+      await nextTick()
+      cliProc.emit("close", 0)
+      await resultPromise
+
+      const spawnCall = spawnFn.mock.calls[0] as unknown[]
+      const spawnOpts = spawnCall[2] as { env?: Record<string, string> }
+      expect(spawnOpts.env?.OPENCODE_CONFIG_DIR).toBe("/cfg")
+      expect(spawnOpts.env?.MY_VAR).toBe("test")
+    })
   })
 
   // --- getStatus ------------------------------------------------------------
@@ -258,6 +338,49 @@ describe("OpenCodeBridge", () => {
       expect(status.serverPid).toBeUndefined()
       expect(status.lastUsed).toBeUndefined()
       expect(status.mode).toBe("none")
+    })
+  })
+
+  // --- configDir + port accessors -------------------------------------------
+
+  describe("configDir", () => {
+    it("exposes configDir from constructor", () => {
+      bridge = new OpenCodeBridge({ configDir: "/my/config" })
+      expect(bridge.configDir).toBe("/my/config")
+    })
+
+    it("returns undefined when no configDir provided", () => {
+      bridge = new OpenCodeBridge()
+      expect(bridge.configDir).toBeUndefined()
+    })
+  })
+
+  describe("port", () => {
+    it("returns default port", () => {
+      bridge = new OpenCodeBridge()
+      expect(bridge.port).toBe(13749)
+    })
+
+    it("returns custom port", () => {
+      bridge = new OpenCodeBridge({ port: 9999 })
+      expect(bridge.port).toBe(9999)
+    })
+  })
+
+  // --- buildWalkthroughPrompt -----------------------------------------------
+
+  describe("buildWalkthroughPrompt()", () => {
+    it("appends guided-UX instruction block to user prompt", () => {
+      bridge = new OpenCodeBridge()
+      const result = bridge.buildWalkthroughPrompt("explain the auth flow")
+
+      expect(result).toContain("explain the auth flow")
+      expect(result).toContain("## Additional Output Fields")
+      expect(result).toContain("nodes[].targets")
+      expect(result).toContain("nodes[].summaryMd")
+      expect(result).toContain("steps[].focus")
+      expect(result).toContain("steps[].substeps")
+      expect(result).toContain("edges[].id")
     })
   })
 

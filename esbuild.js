@@ -1,7 +1,28 @@
 const esbuild = require("esbuild")
+const fs = require("fs")
+const path = require("path")
 
 const production = process.argv.includes("--production")
 const watch = process.argv.includes("--watch")
+
+/**
+ * Copy vendored assets (e.g. mermaid.min.js) into dist/ so they are included
+ * in the packaged VSIX.  node_modules/** is excluded by .vscodeignore, but
+ * dist/** is explicitly included.
+ */
+function copyVendoredAssets() {
+  const src = path.resolve(__dirname, "node_modules/mermaid/dist/mermaid.min.js")
+  const dest = path.resolve(__dirname, "dist/mermaid.min.js")
+
+  if (!fs.existsSync(src)) {
+    console.warn(`[copy-assets] mermaid.min.js not found at ${src} — skipping`)
+    return
+  }
+
+  fs.mkdirSync(path.dirname(dest), { recursive: true })
+  fs.copyFileSync(src, dest)
+  console.log("[copy-assets] copied mermaid.min.js → dist/")
+}
 
 /**
  * @type {import('esbuild').Plugin}
@@ -40,9 +61,11 @@ async function main() {
     plugins: [esbuildProblemMatcherPlugin],
   })
   if (watch) {
+    copyVendoredAssets()
     await ctx.watch()
   } else {
     await ctx.rebuild()
+    copyVendoredAssets()
     await ctx.dispose()
   }
 }

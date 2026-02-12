@@ -58,7 +58,6 @@ export class WalkthroughTreeItem extends vscode.TreeItem {
       | { kind: "node"; stored: StoredWalkthrough; node: WalkthroughNode },
   ) {
     super(label, collapsibleState)
-    this.contextValue = contextValue
 
     // Set icons based on level
     switch (meta.kind) {

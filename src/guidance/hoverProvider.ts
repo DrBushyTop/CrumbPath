@@ -12,7 +12,7 @@
 
 import * as vscode from "vscode"
 import type { GuidanceController } from "./guidanceController.js"
-import { computeDecorationEntries, type DecorationEntry } from "./decorations.js"
+import { computeDecorationEntries } from "./decorations.js"
 import type { Range } from "../walkthrough/types.js"
 
 // ---------------------------------------------------------------------------
