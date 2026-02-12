@@ -28,7 +28,7 @@ Verification
 
 Verification
 
-- [ ] Unit tests: invalid JSON rejected; minimal valid JSON loads.
+- [x] Unit tests: invalid JSON rejected; minimal valid JSON loads.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L33`
 
 ## 2) Walkthrough Store (Repo + Drafts)
