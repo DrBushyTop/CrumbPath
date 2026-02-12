@@ -1,0 +1,70 @@
+{
+  "name": "crumbpath",
+  "displayName": "CrumbPath — OpenCode Walkthroughs",
+  "description": "Render and navigate OpenCode-generated walkthrough artifacts",
+  "version": "0.0.1",
+  "publisher": "crumbpath",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:crumbpath.generate",
+    "onCommand:crumbpath.open",
+    "onCommand:crumbpath.validateDrift",
+    "onCommand:crumbpath.regenerateStep",
+    "onCommand:crumbpath.publishToRepo",
+    "onCommand:crumbpath.exportMermaid"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "crumbpath.generate",
+        "title": "CrumbPath: Generate Walkthrough"
+      },
+      {
+        "command": "crumbpath.open",
+        "title": "CrumbPath: Open Walkthrough"
+      },
+      {
+        "command": "crumbpath.validateDrift",
+        "title": "CrumbPath: Validate Drift"
+      },
+      {
+        "command": "crumbpath.regenerateStep",
+        "title": "CrumbPath: Regenerate Step"
+      },
+      {
+        "command": "crumbpath.publishToRepo",
+        "title": "CrumbPath: Publish to Repo"
+      },
+      {
+        "command": "crumbpath.exportMermaid",
+        "title": "CrumbPath: Export Mermaid"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.js",
+    "build:production": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
+    "typecheck": "tsc --noEmit",
+    "compile-tests": "tsc -p . --outDir out",
+    "test": "echo 'no tests yet'",
+    "package": "bun run typecheck && bun run build:production",
+    "vscode:prepublish": "bun run package"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.94.0",
+    "@types/node": "22.x",
+    "esbuild": "^0.25.3",
+    "typescript": "^5.8.3",
+    "@vscode/test-cli": "^0.0.11",
+    "@vscode/test-electron": "^2.5.2",
+    "@vscode/vsce": "^3.3.2"
+  }
+}

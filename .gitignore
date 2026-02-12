@@ -1,1 +1,14 @@
 opencode-repo
+
+# Build output
+dist/
+out/
+
+# Dependencies
+node_modules/
+
+# Packaging
+*.vsix
+
+# OS
+.DS_Store
