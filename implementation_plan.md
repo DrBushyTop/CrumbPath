@@ -151,11 +151,11 @@ Verification
 
 ## 6) Drift Detector (+ Full Re-analysis Signal)
 
-- [ ] Implement drift statuses: `unchanged`, `changed`, `moved`, `missing`, `flow_changed`.
+- [x] Implement drift statuses: `unchanged`, `changed`, `moved`, `missing`, `flow_changed`.
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L63`
 - [ ] Compute drift on walkthrough open and display in viewer.
   - Spec: `docs/walkthrough-extension/overview.md#L42`
-- [ ] Implement full re-analysis recommendation triggers (defaults):
+- [x] Implement full re-analysis recommendation triggers (defaults):
   - node drift ratio >= 30%
   - broken edge hybrid rule (small vs normal graph)
   - critical break: tags `entrypoint`/`db`
@@ -163,9 +163,9 @@ Verification
 
 Verification
 
-- [ ] Unit tests: drift scoring + hybrid broken-edge thresholds + critical break behavior.
+- [x] Unit tests: drift scoring + hybrid broken-edge thresholds + critical break behavior.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L44`
-- [ ] Extension Host integration test: mutate fixture workspace and assert drift report matches rename/move/delete.
+- [x] Extension Host integration test: mutate fixture workspace and assert drift report matches rename/move/delete.
   - Spec: `docs/walkthrough-extension/v1-scope.md#L29` `docs/walkthrough-extension/verification-plan.md#L74`
 
 ## 7) Tooling-Missing Fallback (A2/B1/C1)
