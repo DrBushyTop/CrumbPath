@@ -60,7 +60,7 @@
     "test:layer0": "bun run typecheck && bun run lint && bun run validate:schema",
     "test:layer1": "vitest run",
     "compile-tests": "tsc -p tsconfig.test.json",
-    "test:integration": "bun run compile-tests && vscode-test",
+    "test:integration": "bun run build && bun run compile-tests && vscode-test",
     "test:layer2": "bun run test:integration",
     "test:ci": "bun run test:layer0 && bun run test:layer1 && bun run test:layer2",
     "package": "bun run typecheck && bun run build:production",
