@@ -23,7 +23,7 @@ Verification
 
 - [x] Implement TypeScript types for the walkthrough JSON schema (`nodes`, `edges`, `steps`, fingerprints, analysisContext).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20`
-- [ ] Extend the walkthrough types to support guided editor UX (backwards compatible):
+- [x] Extend the walkthrough types to support guided editor UX (backwards compatible):
   - `nodes[].targets?[]` (definition/callsite/related)
   - `nodes[].summaryMd?`
   - `steps[].focus?` + optional `steps[].substeps?[]`
@@ -31,14 +31,14 @@ Verification
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L43`
 - [x] Add JSON schema validation at load time (reject invalid walkthroughs with actionable errors).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20` `docs/walkthrough-extension/verification-plan.md#L35`
-- [ ] Update JSON schema validation to accept the new optional guided-UX fields and still accept older artifacts.
+- [x] Update JSON schema validation to accept the new optional guided-UX fields and still accept older artifacts.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L45`
 
 Verification
 
 - [x] Unit tests: invalid JSON rejected; minimal valid JSON loads.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L33`
-- [ ] Unit tests: artifacts with `targets/summaryMd/focus/substeps` validate and load.
+- [x] Unit tests: artifacts with `targets/summaryMd/focus/substeps` validate and load.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L43`
 
 ## 2) Walkthrough Store (Repo + Drafts)

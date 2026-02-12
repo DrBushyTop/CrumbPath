@@ -41,6 +41,41 @@ export const SymbolInfoSchema = z.object({
   containerName: z.string().optional(),
 })
 
+// ---- Node targets (editor guidance UX) -----------------------------------
+// Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+
+/** A definition target – the primary declaration site of a symbol. */
+export const NodeTargetDefinitionSchema = z.object({
+  type: z.literal("definition"),
+  file: z.string().min(1),
+  range: RangeSchema,
+  symbol: SymbolInfoSchema.optional(),
+})
+
+/** A call-site target – where another node invokes this one. */
+export const NodeTargetCallsiteSchema = z.object({
+  type: z.literal("callsite"),
+  file: z.string().min(1),
+  range: RangeSchema,
+  edgeId: z.string().optional(),
+  textSnippet: z.string().optional(),
+})
+
+/** A related location that provides useful context. */
+export const NodeTargetRelatedSchema = z.object({
+  type: z.literal("related"),
+  file: z.string().min(1),
+  range: RangeSchema,
+  reason: z.string().min(1),
+})
+
+/** Discriminated union of all node target types. */
+export const WalkthroughNodeTargetSchema = z.discriminatedUnion("type", [
+  NodeTargetDefinitionSchema,
+  NodeTargetCallsiteSchema,
+  NodeTargetRelatedSchema,
+])
+
 /**
  * Fingerprint captured at generation time.
  * Used for drift detection.
@@ -65,6 +100,9 @@ export const WalkthroughNodeSchema = z.object({
   language: z.string().optional(),
   tags: z.array(z.string()).optional(),
   fingerprint: FingerprintSchema.optional(),
+  // Editor guidance UX (optional, backwards compatible)
+  targets: z.array(WalkthroughNodeTargetSchema).optional(),
+  summaryMd: z.string().optional(),
 })
 
 // ---- Edge ----------------------------------------------------------------
@@ -111,6 +149,7 @@ export const EdgeEvidenceSchema = z.object({
 
 /** A directed edge between two nodes. */
 export const WalkthroughEdgeSchema = z.object({
+  id: z.string().optional(),
   from: z.string().min(1),
   to: z.string().min(1),
   type: EdgeTypeSchema,
@@ -119,6 +158,25 @@ export const WalkthroughEdgeSchema = z.object({
 
 // ---- Step ----------------------------------------------------------------
 
+/** Focus mode for a walkthrough step. */
+export const StepFocusModeSchema = z.enum(["definition", "callsite", "both"])
+
+/** Focus configuration for a walkthrough step. */
+export const StepFocusSchema = z.object({
+  primaryNodeId: z.string().min(1),
+  mode: StepFocusModeSchema.optional(),
+})
+
+/** Preferred target type for a substep. */
+export const SubstepPreferTargetTypeSchema = z.enum(["definition", "callsite"])
+
+/** A substep within a walkthrough step for granular navigation. */
+export const SubstepSchema = z.object({
+  title: z.string().optional(),
+  nodeId: z.string().min(1),
+  preferTargetType: SubstepPreferTargetTypeSchema.optional(),
+})
+
 /** An ordered walkthrough step (the narrated journey). */
 export const WalkthroughStepSchema = z.object({
   id: z.string().min(1),
@@ -126,6 +184,9 @@ export const WalkthroughStepSchema = z.object({
   nodeIds: z.array(z.string().min(1)).min(1),
   narrationMd: z.string().min(1),
   checkpoints: z.array(z.string()).optional(),
+  // Editor guidance UX (optional, backwards compatible)
+  focus: StepFocusSchema.optional(),
+  substeps: z.array(SubstepSchema).optional(),
 })
 
 // ---- Top-level metadata --------------------------------------------------

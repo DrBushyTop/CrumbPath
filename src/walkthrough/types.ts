@@ -43,6 +43,46 @@ export interface SymbolInfo {
   containerName?: string
 }
 
+// ---- Node targets (editor guidance UX) -----------------------------------
+// Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+
+/** A definition target – the primary declaration site of a symbol. */
+export interface WalkthroughNodeTargetDefinition {
+  type: "definition"
+  file: string
+  range: Range
+  symbol?: SymbolInfo
+}
+
+/** A call-site target – where another node invokes this one. */
+export interface WalkthroughNodeTargetCallsite {
+  type: "callsite"
+  file: string
+  range: Range
+  /** Stable edge ID this callsite corresponds to. */
+  edgeId?: string
+  textSnippet?: string
+}
+
+/** A related location that provides useful context. */
+export interface WalkthroughNodeTargetRelated {
+  type: "related"
+  file: string
+  range: Range
+  /** Why this location is relevant. */
+  reason: string
+}
+
+/**
+ * Union of all node target types.
+ * When present on a node, targets are the preferred navigation source;
+ * when absent the extension falls back to `node.file` + `node.range`.
+ */
+export type WalkthroughNodeTarget =
+  | WalkthroughNodeTargetDefinition
+  | WalkthroughNodeTargetCallsite
+  | WalkthroughNodeTargetRelated
+
 /**
  * Fingerprint captured at generation time.
  * Used for drift detection (unchanged / changed / moved / missing / flow_changed).
@@ -80,6 +120,17 @@ export interface WalkthroughNode {
   tags?: string[]
   /** Fingerprint stored at generation time for drift detection. */
   fingerprint?: Fingerprint
+
+  // -- Editor guidance UX (optional) --
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+
+  /**
+   * Preferred navigation targets for this node.
+   * When present, these override `file` + `range` for navigation.
+   */
+  targets?: WalkthroughNodeTarget[]
+  /** 1-3 line Markdown summary, safe for hover display. */
+  summaryMd?: string
 }
 
 // ---- Edge ----------------------------------------------------------------
@@ -125,6 +176,12 @@ export interface EdgeEvidence {
 
 /** A directed edge between two nodes. */
 export interface WalkthroughEdge {
+  /**
+   * Stable edge ID (optional).
+   * When present, callsite targets can refer to edges precisely via `edgeId`.
+   * Spec: docs/walkthrough-extension/editor-guidance-ux.md#L122
+   */
+  id?: string
   /** Source node ID. */
   from: string
   /** Target node ID. */
@@ -135,6 +192,27 @@ export interface WalkthroughEdge {
 }
 
 // ---- Step ----------------------------------------------------------------
+
+// -- Step focus & substeps (editor guidance UX) --
+// Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
+
+/** Focus configuration for a walkthrough step. */
+export interface StepFocus {
+  /** Node ID to focus when this step becomes active. */
+  primaryNodeId: string
+  /** Which target type to prefer: definition, callsite, or both. */
+  mode?: "definition" | "callsite" | "both"
+}
+
+/** A substep within a walkthrough step for granular navigation. */
+export interface Substep {
+  /** Optional display title for this substep. */
+  title?: string
+  /** Node to navigate to for this substep. */
+  nodeId: string
+  /** Preferred target type for navigation. */
+  preferTargetType?: "definition" | "callsite"
+}
 
 /** An ordered walkthrough step (the narrated journey). */
 export interface WalkthroughStep {
@@ -147,6 +225,19 @@ export interface WalkthroughStep {
   narrationMd: string
   /** Small verifiable statements (expected behaviour). */
   checkpoints?: string[]
+
+  // -- Editor guidance UX (optional) --
+
+  /**
+   * Focus configuration: defines the default focus target when this step
+   * becomes active.
+   */
+  focus?: StepFocus
+  /**
+   * Optional substeps for smoother progression within a step.
+   * Next/Prev can advance through these before moving to the next step.
+   */
+  substeps?: Substep[]
 }
 
 // ---- Top-level metadata --------------------------------------------------
