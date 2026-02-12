@@ -9,6 +9,8 @@ export type {
   InitPayload,
   StepPayload,
   EdgePayload,
+  NodeDriftPayload,
+  ReanalysisPayload,
 } from "./walkthroughWebview.js"
 export { generateMermaidFlowchart, generateAsciiGraph } from "./mermaidGraph.js"
 export { renderMarkdown } from "./renderMarkdown.js"

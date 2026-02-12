@@ -12,8 +12,10 @@
 import { describe, it, expect, beforeEach } from "vitest"
 import * as vscode from "vscode"
 import { WalkthroughWebview } from "../../webview/walkthroughWebview.js"
-import type { WebviewToExtMessage } from "../../webview/walkthroughWebview.js"
+import type { WebviewToExtMessage, InitPayload } from "../../webview/walkthroughWebview.js"
 import type { Walkthrough } from "../../walkthrough/types.js"
+import type { DriftReport, NodeDriftResult } from "../../walkthrough/drift.js"
+import type { ReanalysisSignal } from "../../walkthrough/reanalysis.js"
 
 // Augment the mock to support webview panels
 const mockVscode = vscode as unknown as {
@@ -344,5 +346,245 @@ describe("WalkthroughWebview", () => {
 
     expect(panel1).toBe(panel2)
     expect(viewer.currentStepIndex).toBe(0)
+  })
+
+  // ---- Drift display ----
+
+  describe("drift display in webview", () => {
+    function makeDriftReport(statuses: Record<string, { status: string; detail: string }>): DriftReport {
+      const report: DriftReport = new Map()
+      for (const [nodeId, info] of Object.entries(statuses)) {
+        report.set(nodeId, {
+          status: info.status as NodeDriftResult["status"],
+          detail: info.detail,
+        })
+      }
+      return report
+    }
+
+    function makeReanalysisSignal(
+      needed: boolean,
+      triggers: string[] = [],
+    ): ReanalysisSignal {
+      return {
+        reanalysisNeeded: needed,
+        triggers: triggers as ReanalysisSignal["triggers"],
+        metrics: {
+          totalNodes: 3,
+          driftedNodes: needed ? 2 : 0,
+          driftRatio: needed ? 0.67 : 0,
+          totalEdges: 2,
+          nonHeuristicEdges: 2,
+          brokenEdges: needed ? 1 : 0,
+          brokenEdgeRatio: needed ? 0.5 : 0,
+          criticalMissingNodes: [],
+          criticalBrokenEdges: [],
+        },
+      }
+    }
+
+    it("init payload includes empty drift when no drift data provided", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      // Simulate ready → triggers _sendInit()
+      const panel = viewer.panel as unknown as {
+        webview: { _messageEmitter: { fire: (data: unknown) => void } }
+      }
+      panel.webview._messageEmitter.fire({ type: "ready" })
+
+      const msg = mockVscode._getLastPostedWebviewMessage() as {
+        type: string
+        payload: InitPayload
+      }
+      expect(msg).toBeDefined()
+      expect(msg.type).toBe("init")
+      expect(msg.payload.nodeDrift).toEqual([])
+      expect(msg.payload.reanalysis).toBeNull()
+    })
+
+    it("init payload includes drift statuses when drift report provided", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      const drift = makeDriftReport({
+        n1: { status: "unchanged", detail: "No change" },
+        n2: { status: "changed", detail: "Text hash differs" },
+        n3: { status: "missing", detail: "File deleted" },
+      })
+
+      viewer.open(wt, "test-walkthrough", drift)
+
+      const panel = viewer.panel as unknown as {
+        webview: { _messageEmitter: { fire: (data: unknown) => void } }
+      }
+      panel.webview._messageEmitter.fire({ type: "ready" })
+
+      const msg = mockVscode._getLastPostedWebviewMessage() as {
+        type: string
+        payload: InitPayload
+      }
+      expect(msg.payload.nodeDrift).toHaveLength(3)
+      expect(msg.payload.nodeDrift).toEqual(
+        expect.arrayContaining([
+          { nodeId: "n1", status: "unchanged", detail: "No change" },
+          { nodeId: "n2", status: "changed", detail: "Text hash differs" },
+          { nodeId: "n3", status: "missing", detail: "File deleted" },
+        ]),
+      )
+    })
+
+    it("init payload includes reanalysis signal when provided", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      const drift = makeDriftReport({
+        n1: { status: "changed", detail: "changed" },
+        n2: { status: "missing", detail: "missing" },
+        n3: { status: "unchanged", detail: "ok" },
+      })
+      const reanalysis = makeReanalysisSignal(true, ["node_drift_ratio", "broken_edges"])
+
+      viewer.open(wt, "test-walkthrough", drift, reanalysis)
+
+      const panel = viewer.panel as unknown as {
+        webview: { _messageEmitter: { fire: (data: unknown) => void } }
+      }
+      panel.webview._messageEmitter.fire({ type: "ready" })
+
+      const msg = mockVscode._getLastPostedWebviewMessage() as {
+        type: string
+        payload: InitPayload
+      }
+      expect(msg.payload.reanalysis).toEqual({
+        reanalysisNeeded: true,
+        triggers: ["node_drift_ratio", "broken_edges"],
+      })
+    })
+
+    it("init payload reanalysis is null when reanalysis not needed", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      const drift = makeDriftReport({
+        n1: { status: "unchanged", detail: "ok" },
+      })
+      const reanalysis = makeReanalysisSignal(false)
+
+      viewer.open(wt, "test-walkthrough", drift, reanalysis)
+
+      const panel = viewer.panel as unknown as {
+        webview: { _messageEmitter: { fire: (data: unknown) => void } }
+      }
+      panel.webview._messageEmitter.fire({ type: "ready" })
+
+      const msg = mockVscode._getLastPostedWebviewMessage() as {
+        type: string
+        payload: InitPayload
+      }
+      // Even though reanalysis was provided, it should be serialised
+      expect(msg.payload.reanalysis).toEqual({
+        reanalysisNeeded: false,
+        triggers: [],
+      })
+    })
+
+    it("HTML contains drift-badge CSS class", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).toContain("drift-badge")
+    })
+
+    it("HTML contains reanalysis banner element", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).toContain("reanalysis-banner")
+      expect(panel.webview.html).toContain("re-analysis recommended")
+    })
+
+    it("HTML contains drift badge rendering logic", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      // Verify the JS contains drift badge creation logic
+      expect(panel.webview.html).toContain("data-status")
+      expect(panel.webview.html).toContain("state.nodeDrift")
+    })
+
+    it("HTML contains reanalysis trigger labels", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).toContain("node_drift_ratio")
+      expect(panel.webview.html).toContain("broken_edges")
+      expect(panel.webview.html).toContain("critical_break")
+    })
+
+    it("drift data is preserved when panel is re-used", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      const drift = makeDriftReport({
+        n1: { status: "changed", detail: "changed" },
+      })
+      const reanalysis = makeReanalysisSignal(true, ["node_drift_ratio"])
+
+      // First open
+      viewer.open(wt, "first", drift, reanalysis)
+      const panel1 = viewer.panel
+
+      // Second open with new drift data (re-uses panel)
+      const drift2 = makeDriftReport({
+        n1: { status: "moved", detail: "moved" },
+      })
+      viewer.open(wt, "second", drift2)
+      const panel2 = viewer.panel
+
+      expect(panel1).toBe(panel2)
+
+      // Trigger init to get the payload
+      const panel = viewer.panel as unknown as {
+        webview: { _messageEmitter: { fire: (data: unknown) => void } }
+      }
+      panel.webview._messageEmitter.fire({ type: "ready" })
+
+      const msg = mockVscode._getLastPostedWebviewMessage() as {
+        type: string
+        payload: InitPayload
+      }
+      // Should use the updated drift2 data
+      expect(msg.payload.nodeDrift).toEqual(
+        expect.arrayContaining([
+          { nodeId: "n1", status: "moved", detail: "moved" },
+        ]),
+      )
+      // Reanalysis was not provided on second open, so it should be null
+      expect(msg.payload.reanalysis).toBeNull()
+    })
   })
 })

@@ -16,6 +16,8 @@
 
 import * as vscode from "vscode"
 import type { Walkthrough, WalkthroughStep } from "../walkthrough/types.js"
+import type { DriftReport } from "../walkthrough/drift.js"
+import type { ReanalysisSignal } from "../walkthrough/reanalysis.js"
 import { generateMermaidFlowchart, generateAsciiGraph } from "./mermaidGraph.js"
 import { renderMarkdown } from "./renderMarkdown.js"
 import { logInfo } from "../log.js"
@@ -42,6 +44,19 @@ export interface EdgePayload {
   type: string
 }
 
+/** Serialised per-node drift info sent to the webview. */
+export interface NodeDriftPayload {
+  nodeId: string
+  status: string // DriftStatus
+  detail: string
+}
+
+/** Serialised reanalysis signal sent to the webview. */
+export interface ReanalysisPayload {
+  reanalysisNeeded: boolean
+  triggers: string[] // ReanalysisTrigger[]
+}
+
 export interface InitPayload {
   walkthroughName: string
   mermaidSyntax: string
@@ -50,6 +65,10 @@ export interface InitPayload {
   edges: EdgePayload[]
   currentStepIndex: number
   totalSteps: number
+  /** Per-node drift statuses (empty when no drift was computed). */
+  nodeDrift: NodeDriftPayload[]
+  /** Reanalysis signal (null when no drift was computed). */
+  reanalysis: ReanalysisPayload | null
 }
 
 export interface StepPayload {
@@ -70,6 +89,8 @@ export class WalkthroughWebview implements vscode.Disposable {
   private _currentStepIndex: number = 0
   private _disposables: vscode.Disposable[] = []
   private _extensionUri: vscode.Uri
+  private _driftReport: DriftReport | undefined
+  private _reanalysis: ReanalysisSignal | undefined
 
   /** Fired when the webview receives a message. Useful for testing. */
   private _onDidReceiveMessage = new vscode.EventEmitter<WebviewToExtMessage>()
@@ -107,11 +128,20 @@ export class WalkthroughWebview implements vscode.Disposable {
    *
    * @param walkthrough - The parsed walkthrough data.
    * @param name - Display name for the panel title.
+   * @param drift - Optional pre-computed drift report (per-node statuses).
+   * @param reanalysis - Optional pre-computed reanalysis signal.
    */
-  open(walkthrough: Walkthrough, name: string): void {
+  open(
+    walkthrough: Walkthrough,
+    name: string,
+    drift?: DriftReport,
+    reanalysis?: ReanalysisSignal,
+  ): void {
     this._walkthrough = walkthrough
     this._walkthroughName = name
     this._currentStepIndex = 0
+    this._driftReport = drift
+    this._reanalysis = reanalysis
 
     if (this._panel) {
       // Re-use existing panel
@@ -220,6 +250,25 @@ export class WalkthroughWebview implements vscode.Disposable {
       this._buildStepPayload(s, i),
     )
 
+    // Serialise drift data for the webview
+    const nodeDrift: NodeDriftPayload[] = []
+    if (this._driftReport) {
+      for (const [nodeId, result] of this._driftReport) {
+        nodeDrift.push({
+          nodeId,
+          status: result.status,
+          detail: result.detail,
+        })
+      }
+    }
+
+    const reanalysis: ReanalysisPayload | null = this._reanalysis
+      ? {
+          reanalysisNeeded: this._reanalysis.reanalysisNeeded,
+          triggers: [...this._reanalysis.triggers],
+        }
+      : null
+
     const payload: InitPayload = {
       walkthroughName: this._walkthroughName,
       mermaidSyntax: generateMermaidFlowchart(
@@ -238,6 +287,8 @@ export class WalkthroughWebview implements vscode.Disposable {
       })),
       currentStepIndex: this._currentStepIndex,
       totalSteps: this._walkthrough.steps.length,
+      nodeDrift,
+      reanalysis,
     }
 
     void this._panel.webview.postMessage({
@@ -462,10 +513,72 @@ export class WalkthroughWebview implements vscode.Disposable {
       opacity: 0.4;
       cursor: default;
     }
+
+    /* ---- Drift badges ---- */
+    .drift-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 8px;
+      font-size: 0.75em;
+      font-weight: 600;
+      margin-left: 6px;
+      vertical-align: middle;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .drift-badge[data-status="unchanged"] {
+      background: var(--vscode-testing-iconPassed, #388a34);
+      color: #fff;
+    }
+    .drift-badge[data-status="changed"] {
+      background: var(--vscode-testing-iconFailed, #f14c4c);
+      color: #fff;
+    }
+    .drift-badge[data-status="moved"] {
+      background: var(--vscode-editorWarning-foreground, #cca700);
+      color: #000;
+    }
+    .drift-badge[data-status="missing"] {
+      background: var(--vscode-errorForeground, #f85149);
+      color: #fff;
+      text-decoration: line-through;
+    }
+    .drift-badge[data-status="flow_changed"] {
+      background: var(--vscode-editorInfo-foreground, #3794ff);
+      color: #fff;
+    }
+
+    /* ---- Reanalysis banner ---- */
+    .reanalysis-banner {
+      display: none;
+      background: var(--vscode-inputValidation-warningBackground, #352a05);
+      border: 1px solid var(--vscode-inputValidation-warningBorder, #9d8500);
+      border-radius: 4px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 0.9em;
+      line-height: 1.5;
+    }
+    .reanalysis-banner.visible {
+      display: block;
+    }
+    .reanalysis-banner strong {
+      color: var(--vscode-editorWarning-foreground, #cca700);
+    }
+    .reanalysis-triggers {
+      margin-top: 4px;
+      font-size: 0.85em;
+      opacity: 0.85;
+    }
   </style>
 </head>
 <body>
   <h1 id="title">Walkthrough</h1>
+
+  <div id="reanalysis-banner" class="reanalysis-banner">
+    <strong>&#9888; Walkthrough may be stale — full re-analysis recommended</strong>
+    <div class="reanalysis-triggers" id="reanalysis-triggers"></div>
+  </div>
 
   <div class="view-toggle">
     <button id="btn-mermaid" class="active">Flowchart</button>
@@ -494,7 +607,7 @@ export class WalkthroughWebview implements vscode.Disposable {
   <script nonce="${nonce}">
     // ---- State ----
     const vscode = acquireVsCodeApi();
-    let state = { steps: [], edges: [], currentStepIndex: 0 };
+    let state = { steps: [], edges: [], currentStepIndex: 0, nodeDrift: {}, reanalysis: null };
     let showAscii = false;
 
     // ---- Elements ----
@@ -510,6 +623,8 @@ export class WalkthroughWebview implements vscode.Disposable {
     const elBtnNext      = document.getElementById("btn-next");
     const elBtnMermaid   = document.getElementById("btn-mermaid");
     const elBtnAscii     = document.getElementById("btn-ascii");
+    const elBanner       = document.getElementById("reanalysis-banner");
+    const elTriggers     = document.getElementById("reanalysis-triggers");
 
     // ---- Mermaid init ----
     mermaid.initialize({
@@ -534,6 +649,31 @@ export class WalkthroughWebview implements vscode.Disposable {
       state.steps = payload.steps;
       state.edges = payload.edges || [];
       state.currentStepIndex = payload.currentStepIndex;
+
+      // Store drift data as a lookup by nodeId
+      state.nodeDrift = {};
+      if (payload.nodeDrift) {
+        for (const d of payload.nodeDrift) {
+          state.nodeDrift[d.nodeId] = d;
+        }
+      }
+      state.reanalysis = payload.reanalysis || null;
+
+      // Show/hide reanalysis banner
+      if (state.reanalysis && state.reanalysis.reanalysisNeeded) {
+        elBanner.classList.add("visible");
+        const triggerLabels = {
+          node_drift_ratio: "High node drift ratio",
+          broken_edges: "Broken edges detected",
+          critical_break: "Critical node/edge break",
+        };
+        const labels = (state.reanalysis.triggers || [])
+          .map(function(t) { return triggerLabels[t] || t; });
+        elTriggers.textContent = "Triggers: " + labels.join(", ");
+      } else {
+        elBanner.classList.remove("visible");
+        elTriggers.textContent = "";
+      }
 
       // Render mermaid
       try {
@@ -566,7 +706,7 @@ export class WalkthroughWebview implements vscode.Disposable {
       elStepBadge.textContent = (step.index + 1) + " / " + step.totalSteps;
       elStepNarr.innerHTML = step.narrationHtml;
 
-      // Render clickable node IDs
+      // Render clickable node IDs with drift badges
       elStepNodes.innerHTML = "";
       for (const nodeId of step.nodeIds) {
         const span = document.createElement("span");
@@ -575,6 +715,17 @@ export class WalkthroughWebview implements vscode.Disposable {
           vscode.postMessage({ type: "nodeClick", nodeId: nodeId });
         });
         elStepNodes.appendChild(span);
+
+        // Append drift status badge if drift data is available
+        const drift = state.nodeDrift[nodeId];
+        if (drift && drift.status !== "unchanged") {
+          const badge = document.createElement("span");
+          badge.className = "drift-badge";
+          badge.setAttribute("data-status", drift.status);
+          badge.textContent = drift.status;
+          badge.title = drift.detail || drift.status;
+          elStepNodes.appendChild(badge);
+        }
       }
     }
 

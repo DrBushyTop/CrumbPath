@@ -238,7 +238,34 @@ export function activate(context: vscode.ExtensionContext) {
       if (!picked) return // user cancelled
 
       logInfo(`crumbpath.open: opening "${picked.label}"`)
-      webviewViewer!.open(picked.stored.walkthrough, picked.stored.name)
+
+      // Compute drift on open (deterministic, one-shot)
+      // Spec: docs/walkthrough-extension/overview.md#L42
+      const folders = vscode.workspace.workspaceFolders
+      let drift: DriftReport | undefined
+      let reanalysis: ReanalysisSignal | undefined
+
+      if (folders && folders.length > 0) {
+        const workspaceRoot = folders[0].uri.fsPath
+        drift = computeNodeDrift(picked.stored.walkthrough, workspaceRoot)
+        reanalysis = computeReanalysisSignal({
+          nodeStatuses: drift,
+          edges: picked.stored.walkthrough.edges,
+          nodes: picked.stored.walkthrough.nodes,
+        })
+        logInfo(
+          `crumbpath.open: drift computed — ` +
+            `${[...drift.values()].filter((d) => d.status !== "unchanged").length} drifted node(s), ` +
+            `reanalysis=${reanalysis.reanalysisNeeded}`,
+        )
+      }
+
+      webviewViewer!.open(
+        picked.stored.walkthrough,
+        picked.stored.name,
+        drift,
+        reanalysis,
+      )
     }),
   )
 

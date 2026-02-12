@@ -153,7 +153,7 @@ Verification
 
 - [x] Implement drift statuses: `unchanged`, `changed`, `moved`, `missing`, `flow_changed`.
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L63`
-- [ ] Compute drift on walkthrough open and display in viewer.
+- [x] Compute drift on walkthrough open and display in viewer.
   - Spec: `docs/walkthrough-extension/overview.md#L42`
 - [x] Implement full re-analysis recommendation triggers (defaults):
   - node drift ratio >= 30%
