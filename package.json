@@ -73,5 +73,8 @@
     "oxlint": "^1.46.0",
     "typescript": "^5.8.3",
     "vitest": "^4.0.18"
+  },
+  "dependencies": {
+    "zod": "^4.3.6"
   }
 }

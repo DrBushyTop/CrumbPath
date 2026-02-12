@@ -23,7 +23,7 @@ Verification
 
 - [x] Implement TypeScript types for the walkthrough JSON schema (`nodes`, `edges`, `steps`, fingerprints, analysisContext).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20`
-- [ ] Add JSON schema validation at load time (reject invalid walkthroughs with actionable errors).
+- [x] Add JSON schema validation at load time (reject invalid walkthroughs with actionable errors).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20` `docs/walkthrough-extension/verification-plan.md#L35`
 
 Verification
