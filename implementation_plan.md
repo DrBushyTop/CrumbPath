@@ -16,7 +16,7 @@ Conventions:
 
 Verification
 
-- [ ] Add `bun` scripts for build, typecheck, lint (if used), unit tests, and extension integration tests.
+- [x] Add `bun` scripts for build, typecheck, lint (if used), unit tests, and extension integration tests.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L31`
 
 ## 1) Walkthrough Data Model + JSON Validation

@@ -10,6 +10,9 @@ opencode-repo/**
 .ignore
 bun.lock
 esbuild.js
+vitest.config.ts
+.oxlintrc.json
+tsconfig.test.json
 *.md
 **/tsconfig.json
 **/*.map

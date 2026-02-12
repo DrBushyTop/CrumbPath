@@ -49,22 +49,29 @@
     ]
   },
   "scripts": {
-    "build": "node esbuild.js",
-    "build:production": "node esbuild.js --production",
-    "watch": "node esbuild.js --watch",
-    "typecheck": "tsc --noEmit",
-    "compile-tests": "tsc -p . --outDir out",
-    "test": "echo 'no tests yet'",
+    "build": "bun esbuild.js",
+    "build:production": "bun esbuild.js --production",
+    "watch": "bun esbuild.js --watch",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "lint": "oxlint src/",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "compile-tests": "tsc -p tsconfig.test.json",
+    "test:integration": "bun run compile-tests && vscode-test",
     "package": "bun run typecheck && bun run build:production",
     "vscode:prepublish": "bun run package"
   },
   "devDependencies": {
-    "@types/vscode": "^1.94.0",
+    "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
-    "esbuild": "^0.25.3",
-    "typescript": "^5.8.3",
+    "@types/vscode": "^1.94.0",
     "@vscode/test-cli": "^0.0.11",
     "@vscode/test-electron": "^2.5.2",
-    "@vscode/vsce": "^3.3.2"
+    "@vscode/vsce": "^3.3.2",
+    "esbuild": "^0.25.3",
+    "mocha": "^11.7.5",
+    "oxlint": "^1.46.0",
+    "typescript": "^5.8.3",
+    "vitest": "^4.0.18"
   }
 }
