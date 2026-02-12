@@ -67,25 +67,25 @@ Verification
 
 ## 4) Walkthrough Viewer Webview (Mermaid + Stepper)
 
-- [ ] Implement `WalkthroughWebview` panel.
+- [x] Implement `WalkthroughWebview` panel.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L13`
-- [ ] Render a Mermaid flowchart overview from graph nodes/edges (local assets; no remote CDN).
+- [x] Render a Mermaid flowchart overview from graph nodes/edges (local assets; no remote CDN).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L104` `docs/walkthrough-extension/v1-scope.md#L10`
-- [ ] Implement stepper UI (Next/Prev) showing `steps[].title` and `steps[].narrationMd`.
+- [x] Implement stepper UI (Next/Prev) showing `steps[].title` and `steps[].narrationMd`.
   - Spec: `docs/walkthrough-extension/v1-scope.md#L11`
-- [ ] Implement webview -> extension round-trip selection messages:
+- [x] Implement webview -> extension round-trip selection messages:
   - node click -> focus node + navigate
   - edge click -> navigate to best callsite target
   - step change -> navigate to step focus target
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L184`
-- [ ] Implement a stable ASCII fallback view toggle (optional for V1, but keep generator easy).
+- [x] Implement a stable ASCII fallback view toggle (optional for V1, but keep generator easy).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L153` `docs/walkthrough-extension/v1-scope.md#L17`
 
 Verification
 
-- [ ] Extension Host integration test: open viewer renders and stepper Next/Prev updates state.
+- [x] Extension Host integration test: open viewer renders and stepper Next/Prev updates state.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L70`
-- [ ] Extension Host integration test: clicking a node/edge in the webview posts a message and triggers navigation.
+- [x] Extension Host integration test: clicking a node/edge in the webview posts a message and triggers navigation.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L184`
 
 ## 5) Navigator (file/range + symbol fallback)

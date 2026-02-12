@@ -108,6 +108,7 @@
     "vscode:prepublish": "bun run package"
   },
   "devDependencies": {
+    "@types/markdown-it": "^14.1.2",
     "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
     "@types/vscode": "^1.94.0",
@@ -121,6 +122,8 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
+    "markdown-it": "^14.1.0",
+    "mermaid": "^11.6.0",
     "zod": "^4.3.6"
   }
 }

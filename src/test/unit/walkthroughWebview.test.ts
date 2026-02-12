@@ -1,0 +1,348 @@
+// ---------------------------------------------------------------------------
+// Unit tests: WalkthroughWebview – panel creation, step navigation,
+// message handling, and round-trip message types.
+//
+// Uses the vscode mock. We test the state management logic
+// (step index changes, message routing) rather than actual DOM rendering.
+//
+// Spec: docs/walkthrough-extension/verification-plan.md#L67
+//       docs/walkthrough-extension/editor-guidance-ux.md#L184
+// ---------------------------------------------------------------------------
+
+import { describe, it, expect, beforeEach } from "vitest"
+import * as vscode from "vscode"
+import { WalkthroughWebview } from "../../webview/walkthroughWebview.js"
+import type { WebviewToExtMessage } from "../../webview/walkthroughWebview.js"
+import type { Walkthrough } from "../../walkthrough/types.js"
+
+// Augment the mock to support webview panels
+const mockVscode = vscode as unknown as {
+  _resetMockState: () => void
+  _getLastCreatedWebviewPanel: () => unknown
+  _getLastPostedWebviewMessage: () => unknown
+}
+
+// ---- Fixtures -------------------------------------------------------------
+
+function makeWalkthrough(stepCount = 3): Walkthrough {
+  const steps = Array.from({ length: stepCount }, (_, i) => ({
+    id: `s${i + 1}`,
+    title: `Step ${i + 1}`,
+    nodeIds: [`n${i + 1}`],
+    narrationMd: `Narration for step ${i + 1}. Uses \`code\` and **bold**.`,
+  }))
+
+  const nodes = Array.from({ length: stepCount }, (_, i) => ({
+    id: `n${i + 1}`,
+    kind: "function" as const,
+    label: `Function ${i + 1}`,
+    file: `src/file${i + 1}.ts`,
+    tags: i === 0 ? ["frontend"] : i === 1 ? ["api"] : ["service"],
+  }))
+
+  const edges =
+    stepCount > 1
+      ? Array.from({ length: stepCount - 1 }, (_, i) => ({
+          from: `n${i + 1}`,
+          to: `n${i + 2}`,
+          type: "calls" as const,
+        }))
+      : []
+
+  return {
+    version: "1",
+    createdAt: "2025-01-01T00:00:00Z",
+    createdBy: { tool: "opencode" },
+    prompt: "Test walkthrough",
+    nodes,
+    edges,
+    steps,
+  }
+}
+
+// ---- Tests ----------------------------------------------------------------
+
+describe("WalkthroughWebview", () => {
+  beforeEach(() => {
+    mockVscode._resetMockState()
+  })
+
+  it("starts at step 0", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+
+    expect(viewer.currentStepIndex).toBe(0)
+    expect(viewer.isOpen).toBe(false)
+  })
+
+  it("opens a panel and sets isOpen to true", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    expect(viewer.isOpen).toBe(true)
+    expect(viewer.currentStepIndex).toBe(0)
+  })
+
+  it("panel HTML contains mermaid local script reference", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    expect(panel.webview.html).toContain("mermaid")
+    expect(panel.webview.html).toContain("node_modules/mermaid/dist/mermaid.min.js")
+    // Must not contain any remote CDN reference
+    expect(panel.webview.html).not.toContain("cdn.jsdelivr.net")
+    expect(panel.webview.html).not.toContain("unpkg.com")
+  })
+
+  it("panel HTML contains nonce-based CSP", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    expect(panel.webview.html).toContain("Content-Security-Policy")
+    expect(panel.webview.html).toContain("nonce-")
+    expect(panel.webview.html).toContain("script-src")
+    expect(panel.webview.html).toContain("default-src 'none'")
+  })
+
+  it("panel HTML contains stepper buttons", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    expect(panel.webview.html).toContain("btn-prev")
+    expect(panel.webview.html).toContain("btn-next")
+    expect(panel.webview.html).toContain("Prev")
+    expect(panel.webview.html).toContain("Next")
+  })
+
+  it("panel HTML contains ASCII toggle", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    expect(panel.webview.html).toContain("btn-ascii")
+    expect(panel.webview.html).toContain("ASCII")
+    expect(panel.webview.html).toContain("Flowchart")
+  })
+
+  it("panel HTML posts 'ready' message on load", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    // Inline JS posts { type: "ready" } at the end
+    expect(panel.webview.html).toContain('{ type: "ready" }')
+  })
+
+  it("panel HTML contains nodeClick message type", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    expect(panel.webview.html).toContain('"nodeClick"')
+  })
+
+  it("panel HTML contains edgeClick message type", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as { webview: { html: string } }
+    expect(panel.webview.html).toContain('"edgeClick"')
+  })
+
+  it("exposes walkthrough after open", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    expect(viewer.walkthrough).toBe(wt)
+    expect(viewer.walkthrough!.nodes.length).toBe(3)
+    expect(viewer.walkthrough!.edges.length).toBe(2)
+  })
+
+  it("disposes cleanly", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+    viewer.dispose()
+
+    expect(viewer.isOpen).toBe(false)
+  })
+
+  // ---- Message routing ----
+
+  it("fires onDidReceiveMessage for ready", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const received: WebviewToExtMessage[] = []
+    viewer.onDidReceiveMessage((msg) => received.push(msg))
+
+    // Simulate the webview posting a "ready" message
+    const panel = viewer.panel as unknown as {
+      webview: { _messageEmitter: { fire: (data: unknown) => void } }
+    }
+    panel.webview._messageEmitter.fire({ type: "ready" })
+
+    expect(received.length).toBe(1)
+    expect(received[0].type).toBe("ready")
+  })
+
+  it("fires onDidReceiveMessage for nodeClick", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const received: WebviewToExtMessage[] = []
+    viewer.onDidReceiveMessage((msg) => received.push(msg))
+
+    const panel = viewer.panel as unknown as {
+      webview: { _messageEmitter: { fire: (data: unknown) => void } }
+    }
+    panel.webview._messageEmitter.fire({ type: "nodeClick", nodeId: "n1" })
+
+    expect(received.length).toBe(1)
+    expect(received[0].type).toBe("nodeClick")
+    if (received[0].type === "nodeClick") {
+      expect(received[0].nodeId).toBe("n1")
+    }
+  })
+
+  it("fires onDidReceiveMessage for edgeClick", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "test-walkthrough")
+
+    const received: WebviewToExtMessage[] = []
+    viewer.onDidReceiveMessage((msg) => received.push(msg))
+
+    const panel = viewer.panel as unknown as {
+      webview: { _messageEmitter: { fire: (data: unknown) => void } }
+    }
+    panel.webview._messageEmitter.fire({
+      type: "edgeClick",
+      from: "n1",
+      to: "n2",
+      edgeIndex: 0,
+    })
+
+    expect(received.length).toBe(1)
+    expect(received[0].type).toBe("edgeClick")
+    if (received[0].type === "edgeClick") {
+      expect(received[0].from).toBe("n1")
+      expect(received[0].to).toBe("n2")
+      expect(received[0].edgeIndex).toBe(0)
+    }
+  })
+
+  it("advances step on stepChange next and fires message", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough(3)
+
+    viewer.open(wt, "test-walkthrough")
+    expect(viewer.currentStepIndex).toBe(0)
+
+    const received: WebviewToExtMessage[] = []
+    viewer.onDidReceiveMessage((msg) => received.push(msg))
+
+    const panel = viewer.panel as unknown as {
+      webview: { _messageEmitter: { fire: (data: unknown) => void } }
+    }
+
+    // Step forward
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "next" })
+    expect(viewer.currentStepIndex).toBe(1)
+    expect(received.length).toBe(1)
+    expect(received[0].type).toBe("stepChange")
+
+    // Step forward again
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "next" })
+    expect(viewer.currentStepIndex).toBe(2)
+
+    // At the end, step forward should not advance beyond last step
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "next" })
+    expect(viewer.currentStepIndex).toBe(2)
+  })
+
+  it("goes back on stepChange prev", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough(3)
+
+    viewer.open(wt, "test-walkthrough")
+
+    const panel = viewer.panel as unknown as {
+      webview: { _messageEmitter: { fire: (data: unknown) => void } }
+    }
+
+    // Step forward twice
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "next" })
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "next" })
+    expect(viewer.currentStepIndex).toBe(2)
+
+    // Step back
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "prev" })
+    expect(viewer.currentStepIndex).toBe(1)
+
+    // Step back again
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "prev" })
+    expect(viewer.currentStepIndex).toBe(0)
+
+    // At the start, step back should not go below 0
+    panel.webview._messageEmitter.fire({ type: "stepChange", direction: "prev" })
+    expect(viewer.currentStepIndex).toBe(0)
+  })
+
+  it("re-uses existing panel on second open call", () => {
+    const extensionUri = vscode.Uri.parse("/test/extension")
+    const viewer = new WalkthroughWebview(extensionUri)
+    const wt = makeWalkthrough()
+
+    viewer.open(wt, "first")
+    const panel1 = viewer.panel
+
+    viewer.open(wt, "second")
+    const panel2 = viewer.panel
+
+    expect(panel1).toBe(panel2)
+    expect(viewer.currentStepIndex).toBe(0)
+  })
+})

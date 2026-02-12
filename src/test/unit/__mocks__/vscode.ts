@@ -36,6 +36,8 @@ class MockPosition {
 let _lastShownDocument: unknown = undefined
 let _lastShowOptions: unknown = undefined
 let _lastRevealedRange: unknown = undefined
+let _lastCreatedWebviewPanel: unknown = undefined
+let _lastPostedWebviewMessage: unknown = undefined
 
 /** Retrieve the last showTextDocument call for assertions. */
 export function _getLastShownDocument() {
@@ -47,10 +49,18 @@ export function _getLastShowOptions() {
 export function _getLastRevealedRange() {
   return _lastRevealedRange
 }
+export function _getLastCreatedWebviewPanel() {
+  return _lastCreatedWebviewPanel
+}
+export function _getLastPostedWebviewMessage() {
+  return _lastPostedWebviewMessage
+}
 export function _resetMockState() {
   _lastShownDocument = undefined
   _lastShowOptions = undefined
   _lastRevealedRange = undefined
+  _lastCreatedWebviewPanel = undefined
+  _lastPostedWebviewMessage = undefined
   _commandResults = {}
   _openTextDocumentHandler = undefined
   _fsReadDirectoryHandler = undefined
@@ -138,6 +148,41 @@ const window = {
     onDidExpandElement: () => ({ dispose: () => {} }),
     onDidCollapseElement: () => ({ dispose: () => {} }),
   }),
+  createWebviewPanel: (
+    _viewType: string,
+    title: string,
+    _column: number,
+    _options?: unknown,
+  ) => {
+    const messageEmitter = new MockEventEmitter<unknown>()
+    const disposeEmitter = new MockEventEmitter<void>()
+    const panel = {
+      viewType: _viewType,
+      title,
+      webview: {
+        html: "",
+        options: {},
+        asWebviewUri: (uri: unknown) => uri,
+        cspSource: "",
+        onDidReceiveMessage: messageEmitter.event,
+        postMessage: async (msg: unknown) => {
+          // Store for test inspection
+          _lastPostedWebviewMessage = msg
+          return true
+        },
+        _messageEmitter: messageEmitter,
+      },
+      visible: true,
+      active: true,
+      viewColumn: 2, // ViewColumn.Beside
+      reveal: () => {},
+      dispose: () => { disposeEmitter.fire() },
+      onDidDispose: disposeEmitter.event,
+      onDidChangeViewState: () => ({ dispose: () => {} }),
+    }
+    _lastCreatedWebviewPanel = panel
+    return panel
+  },
 }
 
 const workspace = {
@@ -367,6 +412,15 @@ const TreeItemCollapsibleState = {
   Expanded: 2,
 }
 
+/** vscode.ViewColumn enum stub */
+const ViewColumn = {
+  Active: -1,
+  Beside: -2,
+  One: 1,
+  Two: 2,
+  Three: 3,
+}
+
 export {
   commands,
   window,
@@ -384,4 +438,5 @@ export {
   TreeItem,
   ThemeIcon,
   TreeItemCollapsibleState,
+  ViewColumn,
 }
