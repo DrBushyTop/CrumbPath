@@ -1,0 +1,103 @@
+{
+  "version": "1",
+  "createdAt": "2025-01-15T10:00:00Z",
+  "createdBy": {
+    "tool": "opencode",
+    "model": "claude-sonnet-4-20250514",
+    "extensionVersion": "0.0.1"
+  },
+  "prompt": "Walk me through the greeter module",
+  "workspaceFingerprint": {
+    "gitHead": "abc1234def5678"
+  },
+  "nodes": [
+    {
+      "id": "n1",
+      "kind": "function",
+      "label": "greet",
+      "file": "src/greeter.ts",
+      "range": {
+        "start": { "line": 4, "character": 0 },
+        "end": { "line": 10, "character": 1 }
+      },
+      "symbol": {
+        "name": "greet",
+        "kind": "function"
+      },
+      "language": "typescript",
+      "tags": ["core"],
+      "fingerprint": {
+        "textHash": "a1b2c3d4",
+        "createdAt": "2025-01-15T10:00:00Z"
+      }
+    },
+    {
+      "id": "n2",
+      "kind": "function",
+      "label": "formatName",
+      "file": "src/greeter.ts",
+      "range": {
+        "start": { "line": 12, "character": 0 },
+        "end": { "line": 16, "character": 1 }
+      },
+      "symbol": {
+        "name": "formatName",
+        "kind": "function"
+      },
+      "language": "typescript",
+      "tags": ["util"]
+    }
+  ],
+  "edges": [
+    {
+      "from": "n1",
+      "to": "n2",
+      "type": "calls",
+      "evidence": {
+        "callsite": {
+          "file": "src/greeter.ts",
+          "range": {
+            "start": { "line": 7, "character": 15 },
+            "end": { "line": 7, "character": 35 }
+          },
+          "textSnippet": "formatName(name)"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "The greet function",
+      "nodeIds": ["n1"],
+      "narrationMd": "The `greet` function is the public entry point. It takes a `name` string and returns a greeting message."
+    },
+    {
+      "id": "s2",
+      "title": "Name formatting",
+      "nodeIds": ["n1", "n2"],
+      "narrationMd": "Before composing the greeting, `greet` calls `formatName` to normalise the input.",
+      "checkpoints": ["formatName trims whitespace", "formatName capitalises the first letter"]
+    }
+  ],
+  "analysisContext": {
+    "inventory": {
+      "languages": ["typescript"],
+      "frameworkHints": [],
+      "entrypointCandidates": [
+        {
+          "kind": "function",
+          "file": "src/greeter.ts",
+          "symbol": "greet",
+          "reason": "exported public function"
+        }
+      ]
+    },
+    "graphStats": {
+      "nodes": 2,
+      "edges": 1,
+      "maxDepth": 1,
+      "entryCount": 1
+    }
+  }
+}

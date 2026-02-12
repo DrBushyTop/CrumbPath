@@ -172,13 +172,13 @@ Verification
 
 ## 11) Testing Infrastructure (Required)
 
-- [ ] Layer 0: typecheck/lint + JSON schema validation.
+- [x] Layer 0: typecheck/lint + JSON schema validation.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L33`
-- [ ] Layer 1: unit tests for drift + graph invariants.
+- [x] Layer 1: unit tests for drift + graph invariants.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L44`
-- [ ] Layer 2: Extension Host integration tests using `@vscode/test-cli` + `@vscode/test-electron`.
+- [x] Layer 2: Extension Host integration tests using `@vscode/test-cli` + `@vscode/test-electron`.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L59`
-- [ ] Add fixture workspaces for tests (at least one minimal walkthrough + small code files to navigate).
+- [x] Add fixture workspaces for tests (at least one minimal walkthrough + small code files to navigate).
   - Spec: `docs/walkthrough-extension/verification-plan.md#L59`
 
 Optional
