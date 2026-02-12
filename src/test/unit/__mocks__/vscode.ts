@@ -1,16 +1,338 @@
 // Minimal mock of the vscode module for unit tests.
 // Only stubs the APIs that our extension currently uses at import/activation time.
+
+// ---- Mock types that mirror VS Code classes --------------------------------
+
+class MockRange {
+  readonly start: MockPosition
+  readonly end: MockPosition
+  readonly isEmpty: boolean
+
+  constructor(
+    startLine: number,
+    startChar: number,
+    endLine: number,
+    endChar: number,
+  ) {
+    this.start = new MockPosition(startLine, startChar)
+    this.end = new MockPosition(endLine, endChar)
+    this.isEmpty = startLine === endLine && startChar === endChar
+  }
+}
+
+class MockPosition {
+  readonly line: number
+  readonly character: number
+
+  constructor(line: number, character: number) {
+    this.line = line
+    this.character = character
+  }
+}
+
+// ---- Mock editor -----------------------------------------------------------
+
+/** Tracks calls for assertions in tests. */
+let _lastShownDocument: unknown = undefined
+let _lastShowOptions: unknown = undefined
+let _lastRevealedRange: unknown = undefined
+
+/** Retrieve the last showTextDocument call for assertions. */
+export function _getLastShownDocument() {
+  return _lastShownDocument
+}
+export function _getLastShowOptions() {
+  return _lastShowOptions
+}
+export function _getLastRevealedRange() {
+  return _lastRevealedRange
+}
+export function _resetMockState() {
+  _lastShownDocument = undefined
+  _lastShowOptions = undefined
+  _lastRevealedRange = undefined
+  _commandResults = {}
+  _openTextDocumentHandler = undefined
+  _fsReadDirectoryHandler = undefined
+  _fsReadFileHandler = undefined
+}
+
+// ---- Mock filesystem handlers -----------------------------------------------
+
+let _fsReadDirectoryHandler:
+  | ((uri: unknown) => Promise<[string, number][]>)
+  | undefined = undefined
+
+let _fsReadFileHandler:
+  | ((uri: unknown) => Promise<Uint8Array>)
+  | undefined = undefined
+
+/** Set a custom handler for workspace.fs.readDirectory. */
+export function _setFsReadDirectoryHandler(handler: (uri: unknown) => Promise<[string, number][]>) {
+  _fsReadDirectoryHandler = handler
+}
+
+/** Set a custom handler for workspace.fs.readFile. */
+export function _setFsReadFileHandler(handler: (uri: unknown) => Promise<Uint8Array>) {
+  _fsReadFileHandler = handler
+}
+
+// ---- Mock command results --------------------------------------------------
+
+let _commandResults: Record<string, unknown> = {}
+
+/** Set a mock result for a specific command. */
+export function _setCommandResult(command: string, result: unknown) {
+  _commandResults[command] = result
+}
+
+// ---- Mock openTextDocument handler -----------------------------------------
+
+let _openTextDocumentHandler:
+  | ((uri: unknown) => unknown)
+  | undefined = undefined
+
+/** Set a custom handler for workspace.openTextDocument. */
+export function _setOpenTextDocumentHandler(handler: (uri: unknown) => unknown) {
+  _openTextDocumentHandler = handler
+}
+
+// ---- API stubs -------------------------------------------------------------
+
 const commands = {
   registerCommand: () => ({ dispose: () => {} }),
   getCommands: async () => [],
+  executeCommand: async (command: string, ...args: unknown[]) => {
+    if (command in _commandResults) {
+      return _commandResults[command]
+    }
+    return undefined
+  },
+}
+
+const mockEditor = {
+  revealRange: (range: unknown, _type?: unknown) => {
+    _lastRevealedRange = range
+  },
 }
 
 const window = {
   createOutputChannel: () => ({
     appendLine: () => {},
+    show: () => {},
     dispose: () => {},
   }),
-  showInformationMessage: () => {},
+  showInformationMessage: async () => undefined,
+  showErrorMessage: async () => undefined,
+  showTextDocument: async (doc: unknown, options?: unknown) => {
+    _lastShownDocument = doc
+    _lastShowOptions = options
+    return mockEditor
+  },
 }
 
-export { commands, window }
+const workspace = {
+  workspaceFolders: undefined as
+    | Array<{ uri: { fsPath: string }; name: string; index: number }>
+    | undefined,
+  fs: {
+    stat: async () => ({ type: 2 /* Directory */ }),
+    readDirectory: async (uri: unknown) => {
+      if (_fsReadDirectoryHandler) {
+        return _fsReadDirectoryHandler(uri)
+      }
+      return []
+    },
+    readFile: async (uri: unknown) => {
+      if (_fsReadFileHandler) {
+        return _fsReadFileHandler(uri)
+      }
+      return new Uint8Array()
+    },
+  },
+  openTextDocument: async (uri: unknown) => {
+    if (_openTextDocumentHandler) {
+      return _openTextDocumentHandler(uri)
+    }
+    // Default: return a minimal mock document
+    return {
+      uri,
+      lineCount: 100,
+      getText: () => "",
+    }
+  },
+  createFileSystemWatcher: () => ({
+    onDidCreate: () => ({ dispose: () => {} }),
+    onDidChange: () => ({ dispose: () => {} }),
+    onDidDelete: () => ({ dispose: () => {} }),
+    dispose: () => {},
+  }),
+}
+
+const Uri = {
+  parse: (s: string) => ({
+    fsPath: s,
+    toString: () => s,
+    scheme: "file",
+    path: s,
+  }),
+  joinPath: (base: { fsPath?: string }, ...segments: string[]) => {
+    const basePath = base.fsPath ?? ""
+    const joined = [basePath, ...segments].join("/")
+    return {
+      fsPath: joined,
+      toString: () => joined,
+      scheme: "file",
+      path: joined,
+    }
+  },
+  file: (path: string) => ({
+    fsPath: path,
+    toString: () => `file://${path}`,
+    scheme: "file",
+    path,
+  }),
+}
+
+const env = {
+  openExternal: async () => true,
+}
+
+/** vscode.FileType enum stub */
+const FileType = {
+  Unknown: 0,
+  File: 1,
+  Directory: 2,
+  SymbolicLink: 64,
+}
+
+/** vscode.SymbolKind enum stub (mirrors real VS Code values) */
+const SymbolKind = {
+  File: 0,
+  Module: 1,
+  Namespace: 2,
+  Package: 3,
+  Class: 4,
+  Method: 5,
+  Property: 6,
+  Field: 7,
+  Constructor: 8,
+  Enum: 9,
+  Interface: 10,
+  Function: 11,
+  Variable: 12,
+  Constant: 13,
+  String: 14,
+  Number: 15,
+  Boolean: 16,
+  Array: 17,
+  Object: 18,
+  Key: 19,
+  Null: 20,
+  EnumMember: 21,
+  Struct: 22,
+  Event: 23,
+  Operator: 24,
+  TypeParameter: 25,
+  // Reverse mapping (number → name) for SymbolKind[kind]
+  0: "File",
+  1: "Module",
+  2: "Namespace",
+  3: "Package",
+  4: "Class",
+  5: "Method",
+  6: "Property",
+  7: "Field",
+  8: "Constructor",
+  9: "Enum",
+  10: "Interface",
+  11: "Function",
+  12: "Variable",
+  13: "Constant",
+  14: "String",
+  15: "Number",
+  16: "Boolean",
+  17: "Array",
+  18: "Object",
+  19: "Key",
+  20: "Null",
+  21: "EnumMember",
+  22: "Struct",
+  23: "Event",
+  24: "Operator",
+  25: "TypeParameter",
+}
+
+/** vscode.TextEditorRevealType enum stub */
+const TextEditorRevealType = {
+  Default: 0,
+  InCenter: 1,
+  InCenterIfOutsideViewport: 2,
+  AtTop: 3,
+}
+
+const Range = MockRange
+const Position = MockPosition
+
+/** Mock RelativePattern for FileSystemWatcher. */
+class MockRelativePattern {
+  constructor(
+    public base: unknown,
+    public pattern: string,
+  ) {}
+}
+
+const RelativePattern = MockRelativePattern
+
+/** Mock EventEmitter that mirrors vscode.EventEmitter. */
+class MockEventEmitter<T> {
+  private _listeners: Array<(e: T) => void> = []
+
+  readonly event = (listener: (e: T) => void) => {
+    this._listeners.push(listener)
+    return { dispose: () => { this._listeners = this._listeners.filter(l => l !== listener) } }
+  }
+
+  fire(data: T): void {
+    for (const listener of this._listeners) {
+      listener(data)
+    }
+  }
+
+  dispose(): void {
+    this._listeners = []
+  }
+}
+
+const EventEmitter = MockEventEmitter
+
+/** Mock Disposable. */
+class MockDisposable {
+  constructor(private _callOnDispose: () => void) {}
+  dispose(): void {
+    this._callOnDispose()
+  }
+  static from(...disposableLikes: { dispose: () => void }[]): MockDisposable {
+    return new MockDisposable(() => {
+      for (const d of disposableLikes) d.dispose()
+    })
+  }
+}
+
+const Disposable = MockDisposable
+
+export {
+  commands,
+  window,
+  workspace,
+  Uri,
+  env,
+  FileType,
+  SymbolKind,
+  TextEditorRevealType,
+  Range,
+  Position,
+  RelativePattern,
+  EventEmitter,
+  Disposable,
+}

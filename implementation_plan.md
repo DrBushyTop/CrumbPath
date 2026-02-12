@@ -33,14 +33,14 @@ Verification
 
 ## 2) Walkthrough Store (Repo + Drafts)
 
-- [ ] Implement `WalkthroughStore` that discovers `.crumbpath/*.json` under the workspace root.
+- [x] Implement `WalkthroughStore` that discovers `.crumbpath/*.json` under the workspace root.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L7` `docs/walkthrough-extension/overview.md#L21`
-- [ ] Implement local draft storage using VS Code extension storage (workspaceState/globalState).
+- [x] Implement local draft storage using VS Code extension storage (workspaceState/globalState).
   - Spec: `docs/walkthrough-extension/overview.md#L28` `docs/walkthrough-extension/extension-architecture.md#L7`
 
 Verification
 
-- [ ] Integration test: fixture workspace with `.crumbpath/*.json` appears in the extension tree.
+- [x] Integration test: fixture workspace with `.crumbpath/*.json` appears in the extension tree.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L59`
 
 ## 3) Tree View (Activity Bar)
