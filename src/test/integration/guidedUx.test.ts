@@ -247,4 +247,226 @@ suite("Guided UX Integration", () => {
       "crumbpath.prev should not throw",
     )
   })
+
+  // -- Editor Guidance: Hover on focus range --------------------------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L156
+
+  test("hover provider returns hover with step title on focus range", async () => {
+    const ext = vscode.extensions.getExtension("crumbpath.crumbpath")
+    if (!ext) {
+      console.log("Extension not found — skipping")
+      return
+    }
+    const api = (await ext.activate()) as unknown as {
+      getGuidanceController?: () => {
+        setWalkthrough: (id: string, wt: Walkthrough, drift?: unknown) => void
+        state: { focusTarget?: { file: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } } }
+      }
+      getWalkthroughStore?: () => {
+        loadRepoWalkthroughs: () => Promise<
+          Array<{ name: string; source: string; walkthrough: Walkthrough }>
+        >
+      }
+    }
+
+    const store = api?.getWalkthroughStore?.()
+    const controller = api?.getGuidanceController?.()
+    if (!store || !controller) {
+      console.log("Store or guidance controller not available — skipping")
+      return
+    }
+
+    // Load the guided walkthrough and set it on the controller
+    const results = await store.loadRepoWalkthroughs()
+    const guided = results.find((r) => r.name === "guided")
+    assert.ok(guided, "guided walkthrough must be loaded")
+
+    controller.setWalkthrough("guided", guided!.walkthrough)
+    await settle(300)
+
+    // The focus target from step 0 should be g1 definition at line 5-9 of greeter.ts
+    const focusTarget = controller.state.focusTarget
+    assert.ok(focusTarget, "Focus target should be set after setWalkthrough")
+
+    // Open the file containing the focus target
+    const greeterUri = vscode.Uri.joinPath(
+      sampleWorkspaceRoot(),
+      focusTarget!.file,
+    )
+    const doc = await vscode.workspace.openTextDocument(greeterUri)
+    await vscode.window.showTextDocument(doc)
+    await settle(300)
+
+    // Execute the hover provider at a position within the focus range
+    const hoverPosition = new vscode.Position(
+      focusTarget!.range.start.line,
+      focusTarget!.range.start.character,
+    )
+    const hovers = await vscode.commands.executeCommand<vscode.Hover[]>(
+      "vscode.executeHoverProvider",
+      doc.uri,
+      hoverPosition,
+    )
+
+    // Look for a CrumbPath hover that mentions the step title
+    const stepTitle = guided!.walkthrough.steps[0].title
+    const crumbpathHover = hovers?.find((h) =>
+      h.contents.some((c) => {
+        const text = typeof c === "string" ? c : (c as vscode.MarkdownString).value
+        return text.includes(stepTitle)
+      }),
+    )
+
+    assert.ok(
+      crumbpathHover,
+      `Expected a hover containing step title "${stepTitle}" at the focus range. ` +
+        `Got ${hovers?.length ?? 0} hover(s): ${hovers?.map((h) => h.contents.map((c) => typeof c === "string" ? c.slice(0, 60) : (c as vscode.MarkdownString).value.slice(0, 60)).join("; ")).join(" | ") ?? "none"}`,
+    )
+  })
+
+  // -- Editor Guidance: CodeLens on focus node ------------------------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L169
+
+  test("CodeLens provider returns walkthrough lenses on focus node", async () => {
+    const ext = vscode.extensions.getExtension("crumbpath.crumbpath")
+    if (!ext) {
+      console.log("Extension not found — skipping")
+      return
+    }
+    const api = (await ext.activate()) as unknown as {
+      getGuidanceController?: () => {
+        setWalkthrough: (id: string, wt: Walkthrough, drift?: unknown) => void
+        state: { focusTarget?: { file: string; range: { start: { line: number; character: number }; end: { line: number; character: number } } } }
+      }
+      getWalkthroughStore?: () => {
+        loadRepoWalkthroughs: () => Promise<
+          Array<{ name: string; source: string; walkthrough: Walkthrough }>
+        >
+      }
+    }
+
+    const store = api?.getWalkthroughStore?.()
+    const controller = api?.getGuidanceController?.()
+    if (!store || !controller) {
+      console.log("Store or guidance controller not available — skipping")
+      return
+    }
+
+    const results = await store.loadRepoWalkthroughs()
+    const guided = results.find((r) => r.name === "guided")
+    assert.ok(guided, "guided walkthrough must be loaded")
+
+    controller.setWalkthrough("guided", guided!.walkthrough)
+    await settle(300)
+
+    const focusTarget = controller.state.focusTarget
+    assert.ok(focusTarget, "Focus target should be set")
+
+    // Open the file containing the focus target
+    const greeterUri = vscode.Uri.joinPath(
+      sampleWorkspaceRoot(),
+      focusTarget!.file,
+    )
+    const doc = await vscode.workspace.openTextDocument(greeterUri)
+    await vscode.window.showTextDocument(doc)
+    await settle(300)
+
+    // Execute the CodeLens provider
+    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+      "vscode.executeCodeLensProvider",
+      doc.uri,
+    )
+
+    // Look for our walkthrough lenses (should have Step X/Y, Next, Prev, Open Viewer)
+    const walkthroughLenses = lenses?.filter((l) =>
+      l.command?.title?.includes("Walkthrough") ||
+      l.command?.title?.includes("Next") ||
+      l.command?.title?.includes("Prev") ||
+      l.command?.title?.includes("Open Viewer"),
+    )
+
+    assert.ok(
+      walkthroughLenses && walkthroughLenses.length >= 3,
+      `Expected at least 3 walkthrough CodeLens (Step, Next, Prev), ` +
+        `got ${walkthroughLenses?.length ?? 0}. ` +
+        `Total lenses: ${lenses?.length ?? 0}. ` +
+        `Lens titles: ${lenses?.map((l) => l.command?.title ?? "(unresolved)").join(", ") ?? "none"}`,
+    )
+
+    // Verify the Step indicator lens mentions the step count
+    const stepLens = walkthroughLenses?.find((l) =>
+      l.command?.title?.includes("Step 1/2"),
+    )
+    assert.ok(
+      stepLens,
+      `Expected a CodeLens with "Step 1/2" in its title`,
+    )
+  })
+
+  // -- Editor Guidance: Peek Step Notes command ----------------------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L165
+
+  test("crumbpath.peekStepNotes opens a document with step narration", async () => {
+    const ext = vscode.extensions.getExtension("crumbpath.crumbpath")
+    if (!ext) {
+      console.log("Extension not found — skipping")
+      return
+    }
+    const api = (await ext.activate()) as unknown as {
+      getGuidanceController?: () => {
+        setWalkthrough: (id: string, wt: Walkthrough, drift?: unknown) => void
+      }
+      getWalkthroughStore?: () => {
+        loadRepoWalkthroughs: () => Promise<
+          Array<{ name: string; source: string; walkthrough: Walkthrough }>
+        >
+      }
+    }
+
+    const store = api?.getWalkthroughStore?.()
+    const controller = api?.getGuidanceController?.()
+    if (!store || !controller) {
+      console.log("Store or guidance controller not available — skipping")
+      return
+    }
+
+    const results = await store.loadRepoWalkthroughs()
+    const guided = results.find((r) => r.name === "guided")
+    assert.ok(guided, "guided walkthrough must be loaded")
+
+    controller.setWalkthrough("guided", guided!.walkthrough)
+    await settle(200)
+
+    // Execute the peek command
+    await vscode.commands.executeCommand("crumbpath.peekStepNotes")
+    await settle(500)
+
+    // The peek notes command opens a virtual document with the step narration
+    const editor = vscode.window.activeTextEditor
+    assert.ok(editor, "An editor should be active after peekStepNotes")
+
+    const docText = editor!.document.getText()
+    const expectedNarration = guided!.walkthrough.steps[0].narrationMd
+    const expectedTitle = guided!.walkthrough.steps[0].title
+
+    assert.ok(
+      docText.includes(expectedTitle),
+      `Peek document should contain step title "${expectedTitle}". ` +
+        `Got document text (first 200 chars): ${docText.slice(0, 200)}`,
+    )
+
+    assert.ok(
+      docText.includes(expectedNarration),
+      `Peek document should contain step narration. ` +
+        `Expected substring: "${expectedNarration.slice(0, 80)}..."`,
+    )
+
+    // Verify the scheme is our custom scheme
+    assert.strictEqual(
+      editor!.document.uri.scheme,
+      "crumbpath-peek",
+      `Peek document should use the "crumbpath-peek" URI scheme, ` +
+        `got "${editor!.document.uri.scheme}"`,
+    )
+  })
 })

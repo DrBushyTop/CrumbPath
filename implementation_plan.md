@@ -113,26 +113,26 @@ Verification
 
 ## 5b) Editor Guidance (Decorations + Hover/Peek + CodeLens)
 
-- [ ] Implement a shared guidance state store/controller that syncs:
+- [x] Implement a shared guidance state store/controller that syncs:
   - Tree selection
   - Webview selection
   - Graph selection
   - Editor focus
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L20`
-- [ ] Implement editor decorations:
+- [x] Implement editor decorations:
   - focus target highlight + gutter marker
   - subtle highlights for other nodes in the active step
   - drift-aware styles for `moved/missing` (non-color cue required)
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L142`
-- [ ] Implement hover notes on highlighted ranges (compact Markdown + command links).
+- [x] Implement hover notes on highlighted ranges (compact Markdown + command links).
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L156`
-- [ ] Implement `Walkthrough: Peek Step Notes` command that shows `steps[].narrationMd` in a peek view.
+- [x] Implement `Walkthrough: Peek Step Notes` command that shows `steps[].narrationMd` in a peek view.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L165`
-- [ ] Implement CodeLens on the focus node (Step indicator + Next/Prev + Open Viewer + Show In Graph).
+- [x] Implement CodeLens on the focus node (Step indicator + Next/Prev + Open Viewer + Show In Graph).
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L169`
-- [ ] Implement minimal focus pulse animation (single pulse on focus change) guarded by settings + reduced motion.
+- [x] Implement minimal focus pulse animation (single pulse on focus change) guarded by settings + reduced motion.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L178`
-- [ ] Add settings:
+- [x] Add settings:
   - `opencodeWalkthrough.followCursor` (default off)
   - `opencodeWalkthrough.enableFocusPulse` (default on)
   - `opencodeWalkthrough.showHoverNotes` (default on)
@@ -140,13 +140,13 @@ Verification
 
 Verification
 
-- [ ] Unit tests: decoration range computation for an active step + focus target.
+- [x] Unit tests: decoration range computation for an active step + focus target.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L142`
-- [ ] Extension Host integration test: focus navigation applies selection and highlights (best-effort; assert via `vscode.executeHoverProvider` on focus range).
+- [x] Extension Host integration test: focus navigation applies selection and highlights (best-effort; assert via `vscode.executeHoverProvider` on focus range).
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L156`
-- [ ] Extension Host integration test: `vscode.executeCodeLensProvider` returns walkthrough CodeLens on focus node.
+- [x] Extension Host integration test: `vscode.executeCodeLensProvider` returns walkthrough CodeLens on focus node.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L169`
-- [ ] Extension Host integration test: `Walkthrough: Peek Step Notes` command opens peek and includes step narration text.
+- [x] Extension Host integration test: `Walkthrough: Peek Step Notes` command opens peek and includes step narration text.
   - Spec: `docs/walkthrough-extension/editor-guidance-ux.md#L165`
 
 ## 6) Drift Detector (+ Full Re-analysis Signal)

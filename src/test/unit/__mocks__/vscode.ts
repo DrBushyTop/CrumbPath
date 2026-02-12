@@ -183,6 +183,12 @@ const window = {
     _lastCreatedWebviewPanel = panel
     return panel
   },
+  createTextEditorDecorationType: (_options?: unknown) => ({
+    key: `deco-${Math.random().toString(36).slice(2)}`,
+    dispose: () => {},
+  }),
+  activeTextEditor: undefined as unknown,
+  onDidChangeActiveTextEditor: () => ({ dispose: () => {} }),
 }
 
 const workspace = {
@@ -227,6 +233,8 @@ const workspace = {
     onDidDelete: () => ({ dispose: () => {} }),
     dispose: () => {},
   }),
+  onDidChangeConfiguration: () => ({ dispose: () => {} }),
+  registerTextDocumentContentProvider: () => ({ dispose: () => {} }),
 }
 
 const Uri = {
@@ -427,6 +435,77 @@ const ViewColumn = {
   Three: 3,
 }
 
+/** vscode.OverviewRulerLane enum stub */
+const OverviewRulerLane = {
+  Left: 1,
+  Center: 2,
+  Right: 4,
+  Full: 7,
+}
+
+/** Mock ThemeColor */
+class MockThemeColor {
+  constructor(public readonly id: string) {}
+}
+const ThemeColor = MockThemeColor
+
+/** Mock MarkdownString */
+class MockMarkdownString {
+  value: string
+  isTrusted: boolean = false
+  supportHtml: boolean = false
+
+  constructor(value: string = "", _supportThemeIcons?: boolean) {
+    this.value = value
+  }
+
+  appendMarkdown(str: string): this {
+    this.value += str
+    return this
+  }
+
+  appendText(str: string): this {
+    this.value += str
+    return this
+  }
+
+  appendCodeblock(code: string, _language?: string): this {
+    this.value += `\n\`\`\`\n${code}\n\`\`\`\n`
+    return this
+  }
+}
+const MarkdownString = MockMarkdownString
+
+/** Mock CancellationToken */
+const CancellationToken = {
+  isCancellationRequested: false,
+  onCancellationRequested: () => ({ dispose: () => {} }),
+}
+
+/** Mock CodeLens */
+class MockCodeLens {
+  range: unknown
+  command?: unknown
+  isResolved: boolean
+
+  constructor(range: unknown, command?: unknown) {
+    this.range = range
+    this.command = command
+    this.isResolved = command !== undefined
+  }
+}
+const CodeLens = MockCodeLens
+
+/** Mock languages namespace */
+const languages = {
+  registerHoverProvider: (_selector: unknown, _provider: unknown) => ({
+    dispose: () => {},
+  }),
+  registerCodeLensProvider: (_selector: unknown, _provider: unknown) => ({
+    dispose: () => {},
+  }),
+}
+
 export {
   commands,
   window,
@@ -443,6 +522,12 @@ export {
   Disposable,
   TreeItem,
   ThemeIcon,
+  ThemeColor,
   TreeItemCollapsibleState,
   ViewColumn,
+  OverviewRulerLane,
+  MarkdownString,
+  CancellationToken,
+  CodeLens,
+  languages,
 }

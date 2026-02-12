@@ -14,6 +14,13 @@ import {
 import { WalkthroughWebview, type WebviewToExtMessage } from "./webview/index.js"
 import { computeNodeDrift, type DriftReport } from "./walkthrough/drift.js"
 import { computeReanalysisSignal, type ReanalysisSignal } from "./walkthrough/reanalysis.js"
+import {
+  GuidanceController,
+  DecorationManager,
+  registerHoverProvider,
+  registerCodeLensProvider,
+  registerPeekStepNotes,
+} from "./guidance/index.js"
 
 /** Commands that remain stubs until their full implementation. */
 const STUB_COMMANDS = [
@@ -34,9 +41,16 @@ let treeProvider: WalkthroughTreeProvider | undefined
 /** Singleton webview viewer — accessible for tests via `getWebviewViewer()`. */
 let webviewViewer: WalkthroughWebview | undefined
 
+/** Singleton guidance controller — accessible for tests via `getGuidanceController()`. */
+let guidanceController: GuidanceController | undefined
+
+/** Singleton decoration manager. */
+let decorationManager: DecorationManager | undefined
+
 /**
  * Cached focus target list and current cursor position for Next/Prev.
- * Recomputed whenever the walkthrough or step changes.
+ * Deprecated: now managed by GuidanceController. Kept for compatibility
+ * during transition.
  */
 let focusTargets: IndexedTarget[] = []
 let focusCursor = 0
@@ -55,6 +69,10 @@ export function getTreeProvider(): WalkthroughTreeProvider | undefined {
 
 export function getWebviewViewer(): WalkthroughWebview | undefined {
   return webviewViewer
+}
+
+export function getGuidanceController(): GuidanceController | undefined {
+  return guidanceController
 }
 
 export function activate(context: vscode.ExtensionContext) {
@@ -119,6 +137,9 @@ export function activate(context: vscode.ExtensionContext) {
           return
         }
 
+        // Update guidance state: set focus to the revealed node
+        guidanceController?.setFocusNode(payload.nodeId)
+
         const result = await navigateToNode(payload.node, folders[0].uri)
 
         if (result.status === "file-not-found") {
@@ -137,6 +158,28 @@ export function activate(context: vscode.ExtensionContext) {
   // --- Walkthrough Webview Viewer -------------------------------------------
   webviewViewer = new WalkthroughWebview(context.extensionUri)
   context.subscriptions.push(webviewViewer)
+
+  // --- Guidance Controller (single source of truth for editor guidance) -----
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L20
+  guidanceController = new GuidanceController()
+  context.subscriptions.push(guidanceController)
+
+  // --- Decoration Manager (decorations driven by guidance state) -----------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L142
+  decorationManager = new DecorationManager(guidanceController)
+  context.subscriptions.push(decorationManager)
+
+  // --- Hover Provider (compact Markdown hover on highlighted ranges) -------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L156
+  context.subscriptions.push(registerHoverProvider(guidanceController))
+
+  // --- CodeLens Provider (walkthrough context on focus node) ----------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L169
+  context.subscriptions.push(registerCodeLensProvider(guidanceController))
+
+  // --- Peek Step Notes command + content provider --------------------------
+  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L165
+  context.subscriptions.push(registerPeekStepNotes(guidanceController, context))
 
   // Handle round-trip messages from the webview
   // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L184
@@ -266,6 +309,13 @@ export function activate(context: vscode.ExtensionContext) {
         drift,
         reanalysis,
       )
+
+      // Set guidance controller state for the opened walkthrough
+      guidanceController?.setWalkthrough(
+        picked.stored.name,
+        picked.stored.walkthrough,
+        drift,
+      )
     }),
   )
 
@@ -295,10 +345,17 @@ export function activate(context: vscode.ExtensionContext) {
     getOpenCodeBridge,
     getTreeProvider,
     getWebviewViewer,
+    getGuidanceController,
   }
 }
 
 export function deactivate() {
+  decorationManager?.dispose()
+  decorationManager = undefined
+
+  guidanceController?.dispose()
+  guidanceController = undefined
+
   webviewViewer?.dispose()
   webviewViewer = undefined
 
@@ -344,6 +401,8 @@ async function handleWebviewMessage(
       const node = wt.nodes.find((n) => n.id === msg.nodeId)
       if (node) {
         logInfo(`Webview nodeClick: navigating to node "${msg.nodeId}"`)
+        // Update guidance state
+        guidanceController?.setFocusNode(msg.nodeId)
         await navigateToNode(node, workspaceRoot)
       } else {
         logWarn(`Webview nodeClick: node "${msg.nodeId}" not found in walkthrough`)
@@ -381,6 +440,9 @@ async function handleWebviewMessage(
       // first focus target for the new current step using deterministic ordering.
       const step = wt.steps[viewer.currentStepIndex]
       if (!step) break
+
+      // Update guidance state
+      guidanceController?.setStepIndex(viewer.currentStepIndex)
 
       // Compute focus targets for this step and navigate to the first one
       const stepTargets = computeStepFocusTargets(step, wt.nodes)
@@ -444,9 +506,25 @@ function refreshFocusTargets(): void {
 
 /**
  * Advance (or retreat) the focus cursor and navigate to the target.
- * Wraps around at boundaries.
+ * Wraps around at boundaries. Uses the guidance controller when available.
  */
 async function advanceFocusCursor(direction: "next" | "prev"): Promise<void> {
+  // Prefer guidance controller for state management
+  if (guidanceController?.state.walkthrough) {
+    const target = guidanceController.advance(direction)
+    if (!target) {
+      logWarn("crumbpath.next/prev: no focus targets in guidance controller")
+      return
+    }
+
+    const folders = vscode.workspace.workspaceFolders
+    if (!folders || folders.length === 0) return
+
+    await navigateToResolvedTarget(target, folders[0].uri)
+    return
+  }
+
+  // Fallback to legacy path (for backwards compatibility)
   const wt = webviewViewer?.walkthrough
   if (!wt) {
     logWarn("crumbpath.next/prev: no walkthrough open")

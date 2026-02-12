@@ -19,6 +19,7 @@
     "onCommand:crumbpath.publishToRepo",
     "onCommand:crumbpath.exportMermaid",
     "onCommand:crumbpath.doctor",
+    "onCommand:crumbpath.peekStepNotes",
     "onView:crumbpath.walkthroughs"
   ],
   "main": "./dist/extension.js",
@@ -85,6 +86,10 @@
       {
         "command": "crumbpath.prev",
         "title": "CrumbPath: Previous Focus Target"
+      },
+      {
+        "command": "crumbpath.peekStepNotes",
+        "title": "CrumbPath: Peek Step Notes"
       }
     ],
     "configuration": {
@@ -95,6 +100,24 @@
           "default": "",
           "markdownDescription": "Override the model used for walkthrough generation/regeneration (e.g. `provider/model`). When empty, the user's default OpenCode model is used. The override is passed per-request and does **not** rewrite config files.",
           "order": 1
+        },
+        "opencodeWalkthrough.followCursor": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "When enabled, moving the cursor into a highlighted node range updates the active focus.",
+          "order": 10
+        },
+        "opencodeWalkthrough.enableFocusPulse": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable a brief pulse animation when the focus target changes. Respects `workbench.reduceMotion`.",
+          "order": 11
+        },
+        "opencodeWalkthrough.showHoverNotes": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show hover notes on highlighted walkthrough ranges with step info and command links.",
+          "order": 12
         }
       }
     },
