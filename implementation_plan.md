@@ -21,7 +21,7 @@ Verification
 
 ## 1) Walkthrough Data Model + JSON Validation
 
-- [ ] Implement TypeScript types for the walkthrough JSON schema (`nodes`, `edges`, `steps`, fingerprints, analysisContext).
+- [x] Implement TypeScript types for the walkthrough JSON schema (`nodes`, `edges`, `steps`, fingerprints, analysisContext).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20`
 - [ ] Add JSON schema validation at load time (reject invalid walkthroughs with actionable errors).
   - Spec: `docs/walkthrough-extension/walkthrough-format.md#L20` `docs/walkthrough-extension/verification-plan.md#L35`
