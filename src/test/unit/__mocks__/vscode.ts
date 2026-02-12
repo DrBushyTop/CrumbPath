@@ -124,11 +124,20 @@ const window = {
   }),
   showInformationMessage: async () => undefined,
   showErrorMessage: async () => undefined,
+  showWarningMessage: async () => undefined,
   showTextDocument: async (doc: unknown, options?: unknown) => {
     _lastShownDocument = doc
     _lastShowOptions = options
     return mockEditor
   },
+  createTreeView: (_viewId: string, _options: unknown) => ({
+    dispose: () => {},
+    reveal: async () => {},
+    onDidChangeSelection: () => ({ dispose: () => {} }),
+    onDidChangeVisibility: () => ({ dispose: () => {} }),
+    onDidExpandElement: () => ({ dispose: () => {} }),
+    onDidCollapseElement: () => ({ dispose: () => {} }),
+  }),
 }
 
 const workspace = {
@@ -321,6 +330,43 @@ class MockDisposable {
 
 const Disposable = MockDisposable
 
+/** Mock TreeItem that mirrors vscode.TreeItem. */
+class MockTreeItem {
+  label?: string
+  collapsibleState?: number
+  iconPath?: unknown
+  description?: string | boolean
+  tooltip?: string
+  command?: { command: string; title: string; arguments?: unknown[] }
+  contextValue?: string
+
+  constructor(
+    labelOrUri: string | unknown,
+    collapsibleState?: number,
+  ) {
+    if (typeof labelOrUri === "string") {
+      this.label = labelOrUri
+    }
+    this.collapsibleState = collapsibleState
+  }
+}
+
+const TreeItem = MockTreeItem
+
+/** Mock ThemeIcon that mirrors vscode.ThemeIcon. */
+class MockThemeIcon {
+  constructor(public readonly id: string) {}
+}
+
+const ThemeIcon = MockThemeIcon
+
+/** vscode.TreeItemCollapsibleState enum stub */
+const TreeItemCollapsibleState = {
+  None: 0,
+  Collapsed: 1,
+  Expanded: 2,
+}
+
 export {
   commands,
   window,
@@ -335,4 +381,7 @@ export {
   RelativePattern,
   EventEmitter,
   Disposable,
+  TreeItem,
+  ThemeIcon,
+  TreeItemCollapsibleState,
 }

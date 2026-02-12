@@ -47,6 +47,8 @@ suite("CrumbPath Extension — activation", () => {
       "crumbpath.regenerateStep",
       "crumbpath.publishToRepo",
       "crumbpath.exportMermaid",
+      "crumbpath.revealNode",
+      "crumbpath.refreshWalkthroughs",
     ]
     for (const cmd of expected) {
       assert.ok(commands.includes(cmd), `Command "${cmd}" should be registered`)

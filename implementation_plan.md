@@ -55,14 +55,14 @@ Verification
 
 ## 3) Tree View (Activity Bar)
 
-- [ ] Contribute Activity Bar container `OpenCode` and a TreeView `Walkthroughs`.
+- [x] Contribute Activity Bar container `OpenCode` and a TreeView `Walkthroughs`.
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L54`
-- [ ] Tree structure: walkthrough -> steps -> nodes; clicking nodes triggers navigation.
+- [x] Tree structure: walkthrough -> steps -> nodes; clicking nodes triggers navigation.
   - Spec: `docs/walkthrough-extension/overview.md#L30`
 
 Verification
 
-- [ ] Extension Host integration test: TreeView shows walkthrough, steps, nodes from fixture JSON.
+- [x] Extension Host integration test: TreeView shows walkthrough, steps, nodes from fixture JSON.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L63`
 
 ## 4) Walkthrough Viewer Webview (Mermaid + Stepper)

@@ -18,10 +18,28 @@
     "onCommand:crumbpath.regenerateStep",
     "onCommand:crumbpath.publishToRepo",
     "onCommand:crumbpath.exportMermaid",
-    "onCommand:crumbpath.doctor"
+    "onCommand:crumbpath.doctor",
+    "onView:crumbpath.walkthroughs"
   ],
   "main": "./dist/extension.js",
   "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "crumbpath",
+          "title": "OpenCode",
+          "icon": "$(book)"
+        }
+      ]
+    },
+    "views": {
+      "crumbpath": [
+        {
+          "id": "crumbpath.walkthroughs",
+          "name": "Walkthroughs"
+        }
+      ]
+    },
     "commands": [
       {
         "command": "crumbpath.generate",
@@ -50,8 +68,26 @@
       {
         "command": "crumbpath.doctor",
         "title": "CrumbPath: Doctor (Diagnostics)"
+      },
+      {
+        "command": "crumbpath.revealNode",
+        "title": "CrumbPath: Reveal Node"
+      },
+      {
+        "command": "crumbpath.refreshWalkthroughs",
+        "title": "CrumbPath: Refresh Walkthroughs",
+        "icon": "$(refresh)"
       }
-    ]
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "crumbpath.refreshWalkthroughs",
+          "when": "view == crumbpath.walkthroughs",
+          "group": "navigation"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "bun esbuild.js",
