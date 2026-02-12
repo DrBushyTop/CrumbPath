@@ -170,18 +170,18 @@ Verification
 
 ## 7) Tooling-Missing Fallback (A2/B1/C1)
 
-- [ ] Detect when language services are unavailable for required features (symbols/definitions/call hierarchy).
+- [x] Detect when language services are unavailable for required features (symbols/definitions/call hierarchy).
   - Spec: `docs/walkthrough-extension/extension-architecture.md#L132` `docs/walkthrough-extension/analysis-pipeline.md#L105`
-- [ ] Allow heuristic edges with evidence and `confidence: low`.
+- [x] Allow heuristic edges with evidence and `confidence: low`.
   - Spec: `docs/walkthrough-extension/open-questions.md#L114` `docs/walkthrough-extension/verification-plan.md#L99`
-- [ ] Render-only rule: heuristic edges do not affect drift scoring or reanalysis triggers.
+- [x] Render-only rule: heuristic edges do not affect drift scoring or reanalysis triggers.
   - Spec: `docs/walkthrough-extension/open-questions.md#L114` `docs/walkthrough-extension/verification-plan.md#L103`
-- [ ] Viewer shows persistent "Heuristic analysis" banner when in fallback mode.
+- [x] Viewer shows persistent "Heuristic analysis" banner when in fallback mode.
   - Spec: `docs/walkthrough-extension/open-questions.md#L114` `docs/walkthrough-extension/verification-plan.md#L103`
 
 Verification
 
-- [ ] Extension Host integration test: run with tooling intentionally absent/stubbed and assert banner + heuristic flags.
+- [x] Extension Host integration test: run with tooling intentionally absent/stubbed and assert banner + heuristic flags.
   - Spec: `docs/walkthrough-extension/verification-plan.md#L99`
 
 ## 8) OpenCode Bridge (user-installed dependency, lazy server)

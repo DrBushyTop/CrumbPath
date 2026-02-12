@@ -14,6 +14,7 @@ import {
 import { WalkthroughWebview, type WebviewToExtMessage } from "./webview/index.js"
 import { computeNodeDrift, type DriftReport } from "./walkthrough/drift.js"
 import { computeReanalysisSignal, type ReanalysisSignal } from "./walkthrough/reanalysis.js"
+import { detectFallbackMode, type FallbackDetection } from "./walkthrough/fallback.js"
 import {
   GuidanceController,
   DecorationManager,
@@ -287,6 +288,10 @@ export function activate(context: vscode.ExtensionContext) {
       const folders = vscode.workspace.workspaceFolders
       let drift: DriftReport | undefined
       let reanalysis: ReanalysisSignal | undefined
+      let fallback: FallbackDetection | undefined
+
+      // Detect fallback mode from walkthrough content
+      fallback = detectFallbackMode(picked.stored.walkthrough)
 
       if (folders && folders.length > 0) {
         const workspaceRoot = folders[0].uri.fsPath
@@ -299,7 +304,8 @@ export function activate(context: vscode.ExtensionContext) {
         logInfo(
           `crumbpath.open: drift computed — ` +
             `${[...drift.values()].filter((d) => d.status !== "unchanged").length} drifted node(s), ` +
-            `reanalysis=${reanalysis.reanalysisNeeded}`,
+            `reanalysis=${reanalysis.reanalysisNeeded}, ` +
+            `fallback=${fallback.fallbackMode}`,
         )
       }
 
@@ -308,6 +314,7 @@ export function activate(context: vscode.ExtensionContext) {
         picked.stored.name,
         drift,
         reanalysis,
+        fallback,
       )
 
       // Set guidance controller state for the opened walkthrough
@@ -592,6 +599,7 @@ export interface ValidateDriftResult {
   walkthroughName: string
   driftReport: DriftReport
   reanalysis: ReanalysisSignal
+  fallback: FallbackDetection
 }
 
 /**
@@ -674,7 +682,7 @@ async function runValidateDrift(
     }
 
     channel.appendLine("")
-    results.push({ walkthroughName: sw.name, driftReport, reanalysis })
+    results.push({ walkthroughName: sw.name, driftReport, reanalysis, fallback: detectFallbackMode(sw.walkthrough) })
   }
 
   channel.appendLine("=== Drift report complete ===")

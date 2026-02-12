@@ -18,6 +18,7 @@ import * as vscode from "vscode"
 import type { Walkthrough, WalkthroughStep } from "../walkthrough/types.js"
 import type { DriftReport } from "../walkthrough/drift.js"
 import type { ReanalysisSignal } from "../walkthrough/reanalysis.js"
+import type { FallbackDetection } from "../walkthrough/fallback.js"
 import { generateMermaidFlowchart, generateAsciiGraph } from "./mermaidGraph.js"
 import { renderMarkdown } from "./renderMarkdown.js"
 import { logInfo } from "../log.js"
@@ -57,6 +58,13 @@ export interface ReanalysisPayload {
   triggers: string[] // ReanalysisTrigger[]
 }
 
+/** Serialised fallback detection sent to the webview. */
+export interface FallbackPayload {
+  fallbackMode: boolean
+  reasons: string[] // FallbackReason[]
+  heuristicEdgeCount: number
+}
+
 export interface InitPayload {
   walkthroughName: string
   mermaidSyntax: string
@@ -69,6 +77,8 @@ export interface InitPayload {
   nodeDrift: NodeDriftPayload[]
   /** Reanalysis signal (null when no drift was computed). */
   reanalysis: ReanalysisPayload | null
+  /** Fallback/heuristic mode detection (null when not computed). */
+  fallback: FallbackPayload | null
 }
 
 export interface StepPayload {
@@ -91,6 +101,7 @@ export class WalkthroughWebview implements vscode.Disposable {
   private _extensionUri: vscode.Uri
   private _driftReport: DriftReport | undefined
   private _reanalysis: ReanalysisSignal | undefined
+  private _fallback: FallbackDetection | undefined
 
   /** Fired when the webview receives a message. Useful for testing. */
   private _onDidReceiveMessage = new vscode.EventEmitter<WebviewToExtMessage>()
@@ -130,18 +141,21 @@ export class WalkthroughWebview implements vscode.Disposable {
    * @param name - Display name for the panel title.
    * @param drift - Optional pre-computed drift report (per-node statuses).
    * @param reanalysis - Optional pre-computed reanalysis signal.
+   * @param fallback - Optional pre-computed fallback/heuristic mode detection.
    */
   open(
     walkthrough: Walkthrough,
     name: string,
     drift?: DriftReport,
     reanalysis?: ReanalysisSignal,
+    fallback?: FallbackDetection,
   ): void {
     this._walkthrough = walkthrough
     this._walkthroughName = name
     this._currentStepIndex = 0
     this._driftReport = drift
     this._reanalysis = reanalysis
+    this._fallback = fallback
 
     if (this._panel) {
       // Re-use existing panel
@@ -269,6 +283,14 @@ export class WalkthroughWebview implements vscode.Disposable {
         }
       : null
 
+    const fallback: FallbackPayload | null = this._fallback
+      ? {
+          fallbackMode: this._fallback.fallbackMode,
+          reasons: [...this._fallback.reasons],
+          heuristicEdgeCount: this._fallback.heuristicEdgeIds.length,
+        }
+      : null
+
     const payload: InitPayload = {
       walkthroughName: this._walkthroughName,
       mermaidSyntax: generateMermaidFlowchart(
@@ -289,6 +311,7 @@ export class WalkthroughWebview implements vscode.Disposable {
       totalSteps: this._walkthrough.steps.length,
       nodeDrift,
       reanalysis,
+      fallback,
     }
 
     void this._panel.webview.postMessage({
@@ -570,6 +593,29 @@ export class WalkthroughWebview implements vscode.Disposable {
       font-size: 0.85em;
       opacity: 0.85;
     }
+
+    /* ---- Heuristic fallback banner ---- */
+    .heuristic-banner {
+      display: none;
+      background: var(--vscode-inputValidation-infoBackground, #063b49);
+      border: 1px solid var(--vscode-inputValidation-infoBorder, #007acc);
+      border-radius: 4px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 0.9em;
+      line-height: 1.5;
+    }
+    .heuristic-banner.visible {
+      display: block;
+    }
+    .heuristic-banner strong {
+      color: var(--vscode-textLink-foreground, #569cd6);
+    }
+    .heuristic-details {
+      margin-top: 4px;
+      font-size: 0.85em;
+      opacity: 0.85;
+    }
   </style>
 </head>
 <body>
@@ -578,6 +624,13 @@ export class WalkthroughWebview implements vscode.Disposable {
   <div id="reanalysis-banner" class="reanalysis-banner">
     <strong>&#9888; Walkthrough may be stale — full re-analysis recommended</strong>
     <div class="reanalysis-triggers" id="reanalysis-triggers"></div>
+  </div>
+
+  <div id="heuristic-banner" class="heuristic-banner">
+    <strong>&#128300; Heuristic analysis</strong> — Some edges were inferred
+    heuristically (low confidence). These edges are render-only and are
+    excluded from drift scoring and reanalysis triggers.
+    <div class="heuristic-details" id="heuristic-details"></div>
   </div>
 
   <div class="view-toggle">
@@ -607,7 +660,7 @@ export class WalkthroughWebview implements vscode.Disposable {
   <script nonce="${nonce}">
     // ---- State ----
     const vscode = acquireVsCodeApi();
-    let state = { steps: [], edges: [], currentStepIndex: 0, nodeDrift: {}, reanalysis: null };
+    let state = { steps: [], edges: [], currentStepIndex: 0, nodeDrift: {}, reanalysis: null, fallback: null };
     let showAscii = false;
 
     // ---- Elements ----
@@ -625,6 +678,8 @@ export class WalkthroughWebview implements vscode.Disposable {
     const elBtnAscii     = document.getElementById("btn-ascii");
     const elBanner       = document.getElementById("reanalysis-banner");
     const elTriggers     = document.getElementById("reanalysis-triggers");
+    const elHeuristicBanner  = document.getElementById("heuristic-banner");
+    const elHeuristicDetails = document.getElementById("heuristic-details");
 
     // ---- Mermaid init ----
     mermaid.initialize({
@@ -658,6 +713,7 @@ export class WalkthroughWebview implements vscode.Disposable {
         }
       }
       state.reanalysis = payload.reanalysis || null;
+      state.fallback = payload.fallback || null;
 
       // Show/hide reanalysis banner
       if (state.reanalysis && state.reanalysis.reanalysisNeeded) {
@@ -673,6 +729,25 @@ export class WalkthroughWebview implements vscode.Disposable {
       } else {
         elBanner.classList.remove("visible");
         elTriggers.textContent = "";
+      }
+
+      // Show/hide heuristic fallback banner (persistent when in fallback mode)
+      if (state.fallback && state.fallback.fallbackMode) {
+        elHeuristicBanner.classList.add("visible");
+        var reasonLabels = {
+          heuristic_edges: "Contains heuristic edges",
+          missing_language_services: "Language services unavailable",
+        };
+        var rLabels = (state.fallback.reasons || [])
+          .map(function(r) { return reasonLabels[r] || r; });
+        var detail = rLabels.join(", ");
+        if (state.fallback.heuristicEdgeCount > 0) {
+          detail += " (" + state.fallback.heuristicEdgeCount + " heuristic edge(s))";
+        }
+        elHeuristicDetails.textContent = detail;
+      } else {
+        elHeuristicBanner.classList.remove("visible");
+        elHeuristicDetails.textContent = "";
       }
 
       // Render mermaid

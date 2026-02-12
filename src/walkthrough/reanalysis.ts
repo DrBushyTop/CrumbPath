@@ -111,7 +111,7 @@ function isCriticalNode(node: WalkthroughNode): boolean {
 }
 
 /** Check whether an edge is heuristic-only (should be excluded from broken-edge counts). */
-function isHeuristicEdge(edge: WalkthroughEdge): boolean {
+export function isHeuristicEdge(edge: WalkthroughEdge): boolean {
   if (!edge.evidence) return false
   // An edge is heuristic-only if it has a heuristic field and no other evidence
   return (

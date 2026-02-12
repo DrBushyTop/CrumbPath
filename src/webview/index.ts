@@ -11,6 +11,7 @@ export type {
   EdgePayload,
   NodeDriftPayload,
   ReanalysisPayload,
+  FallbackPayload,
 } from "./walkthroughWebview.js"
 export { generateMermaidFlowchart, generateAsciiGraph } from "./mermaidGraph.js"
 export { renderMarkdown } from "./renderMarkdown.js"
