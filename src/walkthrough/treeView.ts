@@ -26,6 +26,17 @@ import { logInfo } from "../log.js"
 export const CONTEXT_WALKTHROUGH = "crumbpath.walkthrough"
 export const CONTEXT_STEP = "crumbpath.step"
 export const CONTEXT_NODE = "crumbpath.node"
+export const CONTEXT_GENERATING = "crumbpath.generating"
+export const CONTEXT_GENERATE_ERROR = "crumbpath.generateError"
+
+// ---------------------------------------------------------------------------
+// Generation state – drives the ephemeral in-progress / error tree items
+// ---------------------------------------------------------------------------
+
+export type GenerationState =
+  | { status: "idle" }
+  | { status: "generating"; walkthroughName: string }
+  | { status: "error"; walkthroughName: string; message: string }
 
 // ---------------------------------------------------------------------------
 // Tree item types (discriminated by `contextValue`)
@@ -55,7 +66,9 @@ export class WalkthroughTreeItem extends vscode.TreeItem {
     public readonly meta:
       | { kind: "walkthrough"; stored: StoredWalkthrough }
       | { kind: "step"; stored: StoredWalkthrough; step: WalkthroughStep }
-      | { kind: "node"; stored: StoredWalkthrough; node: WalkthroughNode },
+      | { kind: "node"; stored: StoredWalkthrough; node: WalkthroughNode }
+      | { kind: "generating"; walkthroughName: string }
+      | { kind: "error"; walkthroughName: string; message: string },
   ) {
     super(label, collapsibleState)
 
@@ -86,6 +99,15 @@ export class WalkthroughTreeItem extends vscode.TreeItem {
         }
         break
       }
+      case "generating":
+        // Use the spinning loading icon (VS Code animates "loading~spin")
+        this.iconPath = new vscode.ThemeIcon("loading~spin")
+        this.description = "Generating…"
+        break
+      case "error":
+        this.iconPath = new vscode.ThemeIcon("error")
+        this.description = meta.message
+        break
     }
   }
 }
@@ -148,6 +170,12 @@ export class WalkthroughTreeProvider
   /** Subscription to store changes for auto-refresh. */
   private _storeListener: vscode.Disposable | undefined
 
+  /** Ephemeral generation state shown at the top of the tree. */
+  private _generationState: GenerationState = { status: "idle" }
+
+  /** Timer to auto-clear error state after a brief display. */
+  private _errorClearTimer: ReturnType<typeof setTimeout> | undefined
+
   constructor(private readonly _store: WalkthroughStore) {
     // Listen for store changes and auto-refresh
     this._storeListener = this._store.onDidChange(() => {
@@ -164,7 +192,52 @@ export class WalkthroughTreeProvider
     this._onDidChangeTreeData.fire()
   }
 
+  /**
+   * Show a "Generating…" in-progress item at the top of the tree.
+   * Called when walkthrough generation starts.
+   */
+  setGenerating(walkthroughName: string): void {
+    this._clearErrorTimer()
+    this._generationState = { status: "generating", walkthroughName }
+    logInfo(`WalkthroughTreeView: generation started for "${walkthroughName}"`)
+    this._onDidChangeTreeData.fire()
+  }
+
+  /**
+   * Clear the generation state. Called on successful completion;
+   * the subsequent `refresh()` will show the new walkthrough.
+   */
+  clearGenerating(): void {
+    this._clearErrorTimer()
+    this._generationState = { status: "idle" }
+    this._onDidChangeTreeData.fire()
+  }
+
+  /**
+   * Show a brief error state in the tree. Auto-clears after a few seconds.
+   */
+  setGenerateError(walkthroughName: string, message: string): void {
+    this._clearErrorTimer()
+    this._generationState = { status: "error", walkthroughName, message }
+    logInfo(`WalkthroughTreeView: generation error for "${walkthroughName}": ${message}`)
+    this._onDidChangeTreeData.fire()
+
+    // Auto-clear error after 8 seconds so the tree doesn't stay stale
+    this._errorClearTimer = setTimeout(() => {
+      if (this._generationState.status === "error") {
+        this._generationState = { status: "idle" }
+        this._onDidChangeTreeData.fire()
+      }
+    }, 8_000)
+  }
+
+  /** Current generation state (exposed for tests and external queries). */
+  get generationState(): GenerationState {
+    return this._generationState
+  }
+
   dispose(): void {
+    this._clearErrorTimer()
     this._storeListener?.dispose()
     this._onDidChangeTreeData.dispose()
   }
@@ -199,21 +272,60 @@ export class WalkthroughTreeProvider
 
   // --- Private helpers ----------------------------------------------------
 
+  /** Cancel any pending error auto-clear timer. */
+  private _clearErrorTimer(): void {
+    if (this._errorClearTimer !== undefined) {
+      clearTimeout(this._errorClearTimer)
+      this._errorClearTimer = undefined
+    }
+  }
+
   /** Ensure walkthroughs are loaded, then return root items. */
   private async _getRootItems(): Promise<WalkthroughTreeItem[]> {
     if (this._walkthroughs.length === 0) {
       this._walkthroughs = await this._store.loadAll()
     }
 
-    return this._walkthroughs.map(
-      (stored) =>
+    const items: WalkthroughTreeItem[] = []
+
+    // Prepend ephemeral generating/error item when active
+    if (this._generationState.status === "generating") {
+      items.push(
+        new WalkthroughTreeItem(
+          this._generationState.walkthroughName,
+          vscode.TreeItemCollapsibleState.None,
+          CONTEXT_GENERATING,
+          { kind: "generating", walkthroughName: this._generationState.walkthroughName },
+        ),
+      )
+    } else if (this._generationState.status === "error") {
+      items.push(
+        new WalkthroughTreeItem(
+          this._generationState.walkthroughName,
+          vscode.TreeItemCollapsibleState.None,
+          CONTEXT_GENERATE_ERROR,
+          {
+            kind: "error",
+            walkthroughName: this._generationState.walkthroughName,
+            message: this._generationState.message,
+          },
+        ),
+      )
+    }
+
+    // Append real walkthrough items
+    for (const stored of this._walkthroughs) {
+      items.push(
         new WalkthroughTreeItem(
           stored.name,
           vscode.TreeItemCollapsibleState.Expanded,
           CONTEXT_WALKTHROUGH,
           { kind: "walkthrough", stored },
         ),
-    )
+      )
+    }
+
+    return items
   }
 
   /** Return step items for a walkthrough. */

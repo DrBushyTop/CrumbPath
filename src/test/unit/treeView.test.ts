@@ -21,6 +21,8 @@ import {
   CONTEXT_WALKTHROUGH,
   CONTEXT_STEP,
   CONTEXT_NODE,
+  CONTEXT_GENERATING,
+  CONTEXT_GENERATE_ERROR,
 } from "../../walkthrough/treeView.js"
 
 // ---------------------------------------------------------------------------
@@ -375,6 +377,170 @@ describe("WalkthroughTreeProvider – item metadata", () => {
 
     const icon = nodes[0].iconPath as { id: string }
     expect(icon.id).toBe("symbol-function")
+
+    provider.dispose()
+    store.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Suite: generation state (in-progress / error items)
+// ---------------------------------------------------------------------------
+
+describe("WalkthroughTreeProvider – generation state", () => {
+  it("starts in idle state", () => {
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    expect(provider.generationState).toEqual({ status: "idle" })
+
+    provider.dispose()
+    store.dispose()
+  })
+
+  it("setGenerating adds an in-progress item at the top of root items", async () => {
+    setupMockFs("minimal", fixtureWalkthrough())
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    // Load initial walkthroughs
+    await provider.refresh()
+
+    // Start generating
+    provider.setGenerating("my-new-walkthrough")
+    expect(provider.generationState).toEqual({
+      status: "generating",
+      walkthroughName: "my-new-walkthrough",
+    })
+
+    const roots = await provider.getChildren(undefined)
+    // Should have the generating item + the existing walkthrough
+    expect(roots.length).toBeGreaterThanOrEqual(2)
+
+    // First item is the generating item
+    const genItem = roots[0]
+    expect(genItem.label).toBe("my-new-walkthrough")
+    expect(genItem.contextValue).toBe(CONTEXT_GENERATING)
+    expect(genItem.description).toBe("Generating…")
+    const icon = genItem.iconPath as { id: string }
+    expect(icon.id).toBe("loading~spin")
+
+    // Second item is the real walkthrough
+    expect(roots[1].contextValue).toBe(CONTEXT_WALKTHROUGH)
+
+    provider.dispose()
+    store.dispose()
+  })
+
+  it("generating item is a leaf (no children)", async () => {
+    setupMockFs("minimal", fixtureWalkthrough())
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    provider.setGenerating("test-wt")
+
+    const roots = await provider.getChildren(undefined)
+    const genItem = roots[0]
+    expect(genItem.contextValue).toBe(CONTEXT_GENERATING)
+
+    const children = await provider.getChildren(genItem)
+    expect(children).toHaveLength(0)
+
+    provider.dispose()
+    store.dispose()
+  })
+
+  it("clearGenerating removes the in-progress item", async () => {
+    setupMockFs("minimal", fixtureWalkthrough())
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    await provider.refresh()
+    provider.setGenerating("my-wt")
+
+    // Verify it's there
+    let roots = await provider.getChildren(undefined)
+    expect(roots[0].contextValue).toBe(CONTEXT_GENERATING)
+
+    // Clear it
+    provider.clearGenerating()
+    expect(provider.generationState).toEqual({ status: "idle" })
+
+    roots = await provider.getChildren(undefined)
+    // Only the real walkthrough remains
+    expect(roots.every((r) => r.contextValue === CONTEXT_WALKTHROUGH)).toBe(true)
+
+    provider.dispose()
+    store.dispose()
+  })
+
+  it("setGenerateError shows an error item with error icon", async () => {
+    setupMockFs("minimal", fixtureWalkthrough())
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    await provider.refresh()
+    provider.setGenerateError("failed-wt", "Validation failed")
+
+    expect(provider.generationState).toEqual({
+      status: "error",
+      walkthroughName: "failed-wt",
+      message: "Validation failed",
+    })
+
+    const roots = await provider.getChildren(undefined)
+    const errorItem = roots[0]
+    expect(errorItem.label).toBe("failed-wt")
+    expect(errorItem.contextValue).toBe(CONTEXT_GENERATE_ERROR)
+    expect(errorItem.description).toBe("Validation failed")
+    const icon = errorItem.iconPath as { id: string }
+    expect(icon.id).toBe("error")
+
+    provider.dispose()
+    store.dispose()
+  })
+
+  it("setGenerating fires onDidChangeTreeData", async () => {
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    let fireCount = 0
+    provider.onDidChangeTreeData(() => {
+      fireCount++
+    })
+
+    provider.setGenerating("test")
+    expect(fireCount).toBe(1)
+
+    provider.clearGenerating()
+    expect(fireCount).toBe(2)
+
+    provider.setGenerateError("test", "error")
+    expect(fireCount).toBe(3)
+
+    provider.dispose()
+    store.dispose()
+  })
+
+  it("shows generating item even when tree is empty", async () => {
+    workspace.workspaceFolders = undefined
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+    const provider = new WalkthroughTreeProvider(store)
+
+    await provider.refresh()
+    provider.setGenerating("first-walkthrough")
+
+    const roots = await provider.getChildren(undefined)
+    expect(roots).toHaveLength(1)
+    expect(roots[0].contextValue).toBe(CONTEXT_GENERATING)
+    expect(roots[0].label).toBe("first-walkthrough")
 
     provider.dispose()
     store.dispose()

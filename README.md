@@ -148,11 +148,37 @@ CrumbPath uses three layers of verification (see `docs/walkthrough-extension/ver
 bun run test
 ```
 
+- Layer 0 (fast checks: typecheck + lint + schema validation):
+
+```bash
+bun run test:layer0
+```
+
+- Layer 1 (unit test suite only):
+
+```bash
+bun run test:layer1
+```
+
 - Extension Host integration tests (Mocha inside a real VS Code instance via `@vscode/test-cli` + `@vscode/test-electron`):
 
 ```bash
 bun run test:integration
 ```
+
+- E2E walkthrough generation quality tests (real `opencode`, opt-in):
+
+These tests generate walkthroughs against this repo and persist the resulting
+`.json`/`.md` for review.
+
+```bash
+# required: enable networked OpenCode calls
+CRUMBPATH_E2E_OPENCODE=1 \
+CRUMBPATH_E2E_MODEL=azure-openai-sponsored/gpt-5.1-region \
+bun run test:e2e:walkthroughs
+```
+
+Artifacts are written to `e2e-artifacts/walkthroughs/`.
 
 Integration tests use the fixture workspace configured in `.vscode-test.mjs`:
 

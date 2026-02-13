@@ -88,7 +88,7 @@ export async function runDoctor(bridge: OpenCodeBridge): Promise<void> {
 
     // Show what directory would be sent in x-opencode-directory
     if (status.mode === "server" && status.serverRunning) {
-      const client = bridge.getClient(rootPath)
+      const client = bridge.getClientInfo(rootPath)
       channel.appendLine(`  x-opencode-directory: ${client.headers["x-opencode-directory"]}`)
       channel.appendLine(`  server url: ${client.baseUrl}`)
     } else if (status.mode === "cli") {

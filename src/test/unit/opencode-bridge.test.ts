@@ -186,13 +186,13 @@ describe("OpenCodeBridge", () => {
     })
   })
 
-  // --- getClient ------------------------------------------------------------
+  // --- getClientInfo --------------------------------------------------------
 
-  describe("getClient()", () => {
-    it("returns stub client with correct directory header", () => {
+  describe("getClientInfo()", () => {
+    it("returns client info with correct directory header", () => {
       bridge = new OpenCodeBridge({ port: 8080 })
 
-      const client = bridge.getClient("/my/project")
+      const client = bridge.getClientInfo("/my/project")
 
       expect(client.baseUrl).toBe("http://127.0.0.1:8080")
       expect(client.directory).toBe("/my/project")

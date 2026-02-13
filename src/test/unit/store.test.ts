@@ -11,6 +11,8 @@ import {
   _resetMockState,
   _setFsReadDirectoryHandler,
   _setFsReadFileHandler,
+  _setFsStatHandler,
+  _setFsWriteFileHandler,
   FileType,
 } from "vscode"
 import { WalkthroughValidationError } from "../../walkthrough/parseWalkthrough.js"
@@ -463,6 +465,165 @@ describe("WalkthroughStore – error handling", () => {
       "not initialised",
     )
     await expect(store.deleteDraft("x")).rejects.toThrow("not initialised")
+
+    store.dispose()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Suite: saveToRepo (draft → .crumbpath/*.json)
+// ---------------------------------------------------------------------------
+
+describe("WalkthroughStore – saveToRepo", () => {
+  it("saves a draft to .crumbpath/<name>.json and removes the draft", async () => {
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
+
+    // stat should throw (file does not exist yet)
+    _setFsStatHandler(async () => {
+      throw new Error("ENOENT")
+    })
+
+    let writtenUri: unknown
+    let writtenContent: Uint8Array | undefined
+    _setFsWriteFileHandler(async (uri: unknown, content: Uint8Array) => {
+      writtenUri = uri
+      writtenContent = content
+    })
+
+    const ws = createMockWorkspaceState()
+    const ctx = createMockContext(ws)
+    const store = new WalkthroughStore()
+    store.init(ctx)
+
+    const wt = minimalWalkthrough()
+    await store.saveDraft("my-wt", wt)
+
+    const uri = await store.saveToRepo("my-wt")
+    expect(uri).toBeDefined()
+    expect((uri as { fsPath: string }).fsPath).toContain(".crumbpath/my-wt.json")
+
+    // The file should have been written
+    expect(writtenUri).toBeDefined()
+    expect(writtenContent).toBeDefined()
+    const parsed = JSON.parse(new TextDecoder().decode(writtenContent!))
+    expect(parsed.version).toBe("1")
+
+    // The draft should have been removed
+    const drafts = await store.listDrafts()
+    expect(drafts).toHaveLength(0)
+
+    store.dispose()
+  })
+
+  it("throws when draft does not exist", async () => {
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
+
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+
+    await expect(store.saveToRepo("nonexistent")).rejects.toThrow("not found")
+
+    store.dispose()
+  })
+
+  it("throws when no workspace folder is open", async () => {
+    workspace.workspaceFolders = undefined
+
+    const ws = createMockWorkspaceState()
+    const ctx = createMockContext(ws)
+    const store = new WalkthroughStore()
+    store.init(ctx)
+
+    await store.saveDraft("my-wt", minimalWalkthrough())
+
+    await expect(store.saveToRepo("my-wt")).rejects.toThrow("no workspace folder")
+
+    store.dispose()
+  })
+
+  it("throws on name collision when overwrite is false", async () => {
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
+
+    // stat succeeds → file exists → collision
+    _setFsStatHandler(async () => ({ type: 1 /* File */ }))
+
+    const ws = createMockWorkspaceState()
+    const ctx = createMockContext(ws)
+    const store = new WalkthroughStore()
+    store.init(ctx)
+
+    await store.saveDraft("collision", minimalWalkthrough())
+
+    await expect(store.saveToRepo("collision")).rejects.toThrow("already exists")
+
+    // Draft should still be present (not deleted on collision)
+    const drafts = await store.listDrafts()
+    expect(drafts).toHaveLength(1)
+
+    store.dispose()
+  })
+
+  it("overwrites existing file when overwrite is true", async () => {
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
+
+    // stat succeeds → file exists, but overwrite=true
+    _setFsStatHandler(async () => ({ type: 1 }))
+
+    let written = false
+    _setFsWriteFileHandler(async () => {
+      written = true
+    })
+
+    const ws = createMockWorkspaceState()
+    const ctx = createMockContext(ws)
+    const store = new WalkthroughStore()
+    store.init(ctx)
+
+    await store.saveDraft("overwrite-me", minimalWalkthrough())
+
+    const uri = await store.saveToRepo("overwrite-me", true)
+    expect(uri).toBeDefined()
+    expect(written).toBe(true)
+
+    // Draft should be removed after successful save
+    const drafts = await store.listDrafts()
+    expect(drafts).toHaveLength(0)
+
+    store.dispose()
+  })
+
+  it("getDraftRaw returns raw data for an existing draft", async () => {
+    workspace.workspaceFolders = undefined
+    const ws = createMockWorkspaceState()
+    const ctx = createMockContext(ws)
+    const store = new WalkthroughStore()
+    store.init(ctx)
+
+    const wt = minimalWalkthrough()
+    await store.saveDraft("raw-test", wt)
+
+    const raw = store.getDraftRaw("raw-test")
+    expect(raw).toBeDefined()
+    expect((raw as Record<string, unknown>).version).toBe("1")
+
+    store.dispose()
+  })
+
+  it("getDraftRaw returns undefined for non-existent draft", () => {
+    workspace.workspaceFolders = undefined
+    const store = new WalkthroughStore()
+    store.init(createMockContext())
+
+    const raw = store.getDraftRaw("nope")
+    expect(raw).toBeUndefined()
 
     store.dispose()
   })

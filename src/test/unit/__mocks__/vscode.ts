@@ -65,6 +65,8 @@ export function _resetMockState() {
   _openTextDocumentHandler = undefined
   _fsReadDirectoryHandler = undefined
   _fsReadFileHandler = undefined
+  _fsStatHandler = undefined
+  _fsWriteFileHandler = undefined
 }
 
 // ---- Mock filesystem handlers -----------------------------------------------
@@ -77,6 +79,14 @@ let _fsReadFileHandler:
   | ((uri: unknown) => Promise<Uint8Array>)
   | undefined = undefined
 
+let _fsStatHandler:
+  | ((uri: unknown) => Promise<unknown>)
+  | undefined = undefined
+
+let _fsWriteFileHandler:
+  | ((uri: unknown, content: Uint8Array) => Promise<void>)
+  | undefined = undefined
+
 /** Set a custom handler for workspace.fs.readDirectory. */
 export function _setFsReadDirectoryHandler(handler: (uri: unknown) => Promise<[string, number][]>) {
   _fsReadDirectoryHandler = handler
@@ -85,6 +95,16 @@ export function _setFsReadDirectoryHandler(handler: (uri: unknown) => Promise<[s
 /** Set a custom handler for workspace.fs.readFile. */
 export function _setFsReadFileHandler(handler: (uri: unknown) => Promise<Uint8Array>) {
   _fsReadFileHandler = handler
+}
+
+/** Set a custom handler for workspace.fs.stat. */
+export function _setFsStatHandler(handler: (uri: unknown) => Promise<unknown>) {
+  _fsStatHandler = handler
+}
+
+/** Set a custom handler for workspace.fs.writeFile. */
+export function _setFsWriteFileHandler(handler: (uri: unknown, content: Uint8Array) => Promise<void>) {
+  _fsWriteFileHandler = handler
 }
 
 // ---- Mock command results --------------------------------------------------
@@ -219,7 +239,12 @@ const workspace = {
     update: async () => {},
   }),
   fs: {
-    stat: async () => ({ type: 2 /* Directory */ }),
+    stat: async (uri: unknown) => {
+      if (_fsStatHandler) {
+        return _fsStatHandler(uri)
+      }
+      return { type: 2 /* Directory */ }
+    },
     readDirectory: async (uri: unknown) => {
       if (_fsReadDirectoryHandler) {
         return _fsReadDirectoryHandler(uri)
@@ -231,6 +256,11 @@ const workspace = {
         return _fsReadFileHandler(uri)
       }
       return new Uint8Array()
+    },
+    writeFile: async (uri: unknown, content: Uint8Array) => {
+      if (_fsWriteFileHandler) {
+        return _fsWriteFileHandler(uri, content)
+      }
     },
     delete: async () => {},
   },

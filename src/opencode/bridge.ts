@@ -2,6 +2,9 @@ import { type ChildProcess, spawn, execFile } from "node:child_process"
 import * as vscode from "vscode"
 import { logInfo, logWarn, logError } from "../log.js"
 
+// The OpenCode SDK is ESM-only. Since this extension is bundled as CJS,
+// we use dynamic imports at runtime.
+
 /** Default idle TTL in milliseconds (10 minutes). */
 const DEFAULT_IDLE_TTL_MS = 10 * 60 * 1000
 
@@ -69,6 +72,105 @@ Optional array for granular within-step navigation:
 
 ### edges[].id
 A stable string ID for each edge, enabling precise callsite-to-edge linking.`
+
+// ---------------------------------------------------------------------------
+// Walkthrough schema requirements
+// Spec: docs/walkthrough-extension/walkthrough-format.md#L20
+// ---------------------------------------------------------------------------
+
+const WALKTHROUGH_SCHEMA_REQUIREMENTS_BLOCK = `\
+## Walkthrough JSON Schema Requirements (Must Follow)
+
+You must write a walkthrough JSON document that validates against the CrumbPath
+walkthrough schema (version "1").
+
+Required top-level fields:
+- version: string (must be "1")
+- createdAt: ISO timestamp string (use current time)
+- createdBy: { tool: string, model?: string, extensionVersion?: string }
+- prompt: string (the user's request)
+- nodes: array of nodes (>= 1)
+- edges: array of edges (can be empty)
+- steps: array of steps (>= 1)
+
+Node requirements (each entry in nodes[]):
+- id: string (stable within this JSON)
+- kind: one of: "component" | "route" | "handler" | "function" | "query" | "table" | "job" | "topic"
+- label: string
+- file: repo-relative path (string, recommended when known)
+- range: { start: { line, character }, end: { line, character } } (0-based, end exclusive; recommended when known)
+- symbol: { name, kind?, containerName? } (recommended when you can identify the symbol)
+
+Edge requirements (each entry in edges[]):
+- from: node id
+- to: node id
+- type: one of:
+  "calls" | "renders" | "handles" | "queries" | "writes" |
+  "publishes" | "subscribes" | "redirects" | "validates" | "maps"
+
+Step requirements (each entry in steps[]):
+- id: string
+- title: string
+- nodeIds: string[] (node ids involved in the step)
+- narrationMd: string (Markdown)
+
+Minimal valid example (you may add optional fields like targets/summaryMd/focus/substeps):
+
+{
+  "version": "1",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "createdBy": { "tool": "opencode" },
+  "prompt": "<user prompt>",
+  "nodes": [
+    {
+      "id": "n1",
+      "kind": "function",
+      "label": "<label>",
+      "file": "path/to/file.ts"
+    }
+  ],
+  "edges": [],
+  "steps": [
+    {
+      "id": "s1",
+      "title": "<step title>",
+      "nodeIds": ["n1"],
+      "narrationMd": "<markdown>"
+    }
+  ]
+}
+`
+
+// ---------------------------------------------------------------------------
+// Walkthrough quality bar
+//
+// The schema is intentionally flexible (many fields are optional). The quality
+// bar below nudges the model toward accurate, navigable artifacts and away
+// from hallucinated paths/ranges.
+// ---------------------------------------------------------------------------
+
+const WALKTHROUGH_QUALITY_BAR_BLOCK = `\
+## Quality Bar (Must Follow)
+
+- Ground everything in the repo you can read. Do not invent file paths, symbols, commands, or behavior.
+- Only include a repo-relative file path in \
+  - nodes[].file
+  - nodes[].targets[].file
+  - edges[].evidence.callsite.file
+  if you have verified the file exists in the workspace.
+- Ranges are 0-based and end-exclusive (VS Code API compatible).
+- Navigation matters: for each node, try hard to include at least one \
+  *precise* navigable range (preferred order):
+  1) nodes[].targets[] (type="definition") with an exact range
+  2) nodes[].range with an exact range
+  If you cannot determine an exact range after searching/reading the repo, omit \
+  the range rather than guessing, but still include nodes[].symbol.name.
+- Prefer 6-12 nodes that directly answer the user's request.
+- Each step narration should be specific and operational:
+  - describe what the code actually does
+  - mention the concrete functions/classes/files involved
+  - include 2-4 optional checkpoints (verifiable statements) when helpful.
+`
 
 /** Describes requested guided-UX schema fields for diagnostics. */
 export interface WalkthroughRequestOptions {
@@ -208,12 +310,10 @@ export class OpenCodeBridge implements vscode.Disposable {
   }
 
   /**
-   * Returns a stub SDK client configured with `x-opencode-directory`.
-   *
-   * TODO: When `@opencode-ai/sdk` is added as a dependency, replace this
-   * stub with `createOpencodeClient({ baseUrl, directory })`.
+   * Info used for diagnostics/logging about server routing.
+   * The OpenCode server uses this directory value to route requests.
    */
-  getClient(directory: string): {
+  getClientInfo(directory: string): {
     baseUrl: string
     directory: string
     headers: Record<string, string>
@@ -224,6 +324,23 @@ export class OpenCodeBridge implements vscode.Disposable {
       directory,
       headers: { "x-opencode-directory": directory },
     }
+  }
+
+  /**
+   * Create an OpenCode SDK client for the given workspace directory.
+   *
+   * Spec: docs/walkthrough-extension/opencode-integration.md#L27
+   */
+  async getSdkClient(directory: string): Promise<unknown> {
+    this._touch()
+
+    // Note: this project emits CJS (`dist/extension.js`). The SDK is ESM-only,
+    // so we must use dynamic import.
+    const { createOpencodeClient } = await import("@opencode-ai/sdk/v2/client")
+    return createOpencodeClient({
+      baseUrl: `http://127.0.0.1:${this._port}`,
+      directory,
+    })
   }
 
   /**
@@ -305,7 +422,7 @@ export class OpenCodeBridge implements vscode.Disposable {
    * Spec: docs/walkthrough-extension/editor-guidance-ux.md#L43
    */
   buildWalkthroughPrompt(userPrompt: string): string {
-    return `${userPrompt}\n\n${GUIDED_UX_INSTRUCTION_BLOCK}`
+    return `${userPrompt}\n\n${WALKTHROUGH_SCHEMA_REQUIREMENTS_BLOCK}\n\n${GUIDED_UX_INSTRUCTION_BLOCK}\n\n${WALKTHROUGH_QUALITY_BAR_BLOCK}`
   }
 
   /**
@@ -322,6 +439,170 @@ export class OpenCodeBridge implements vscode.Disposable {
         edgeId: true,
       },
     }
+  }
+
+  /**
+   * Generate a short walkthrough title from the user's prompt using the
+   * OpenCode "small model" (the same lightweight model used for session
+   * title generation inside OpenCode itself).
+   *
+   * Flow:
+   *   1. Fetch the OpenCode config via `client.config.get()` to discover
+   *      the configured `small_model` (falls back to default `model`).
+   *   2. Create a throwaway session and send a single prompt asking the
+   *      small model to return a concise title.
+   *   3. Parse the title from the response text.
+   *
+   * Returns `undefined` when the server is unavailable or the LLM call fails
+   * (callers should fall back to a deterministic default).
+   */
+  async generateTitle(
+    directory: string,
+    userPrompt: string,
+  ): Promise<string | undefined> {
+    if (!this._serverReady || this._disposed) return undefined
+
+    try {
+      const client = await this.getSdkClient(directory) as {
+        config: { get: (params?: unknown, options?: unknown) => Promise<unknown> }
+        session: {
+          create: (params?: unknown, options?: unknown) => Promise<unknown>
+          prompt: (params: unknown, options?: unknown) => Promise<unknown>
+          delete: (params: unknown, options?: unknown) => Promise<unknown>
+        }
+      }
+
+      // --- Discover the small model from OpenCode config ---
+      // Mirrors how OpenCode itself picks a model for title generation.
+      let smallModel: { providerID: string; modelID: string } | undefined
+      try {
+        const cfgResult = await client.config.get({ directory })
+        const cfgData = this._unwrapSdkData(cfgResult) as {
+          small_model?: string
+          model?: string
+        }
+        const modelStr = cfgData?.small_model || cfgData?.model
+        if (modelStr) {
+          const idx = modelStr.indexOf("/")
+          if (idx > 0 && idx < modelStr.length - 1) {
+            smallModel = {
+              providerID: modelStr.slice(0, idx),
+              modelID: modelStr.slice(idx + 1),
+            }
+          }
+        }
+        logInfo(`generateTitle: resolved model — ${modelStr ?? "(default)"}`)
+      } catch (err) {
+        logWarn(`generateTitle: config.get failed — ${err instanceof Error ? err.message : String(err)}`)
+        // Continue without explicit model; OpenCode will use its default.
+      }
+
+      // --- Create a lightweight session for title generation ---
+      const created = this._unwrapSdkData(
+        await client.session.create({ directory, title: "title-gen" }),
+      ) as { id?: string }
+
+      const sessionID = created?.id
+      if (!sessionID) return undefined
+
+      try {
+        // --- Prompt the small model for a concise title ---
+        const titlePrompt =
+          `Generate a short, descriptive title (3-6 words) for a code walkthrough about the following topic. ` +
+          `Respond with ONLY the title text, nothing else. No quotes, no punctuation at the end, no explanation.\n\n` +
+          `Topic: ${userPrompt}`
+
+        await client.session.prompt({
+          sessionID,
+          directory,
+          ...(smallModel ? { model: smallModel } : {}),
+          format: { type: "text" },
+          parts: [{ type: "text", text: titlePrompt }],
+        })
+
+        // The prompt response is streamed; read the session messages to get
+        // the assistant's reply.
+        // Use dynamic import for the SDK since it's ESM-only.
+        const { createOpencodeClient } = await import("@opencode-ai/sdk/v2/client")
+        const freshClient = createOpencodeClient({ baseUrl: `http://127.0.0.1:${this._port}`, directory }) as {
+          session: {
+            messages: (params: unknown, options?: unknown) => Promise<unknown>
+            delete: (params: unknown, options?: unknown) => Promise<unknown>
+          }
+        }
+
+        const messagesResult = this._unwrapSdkData(
+          await freshClient.session.messages({ sessionID, directory, limit: 5 }),
+        ) as Array<{
+          role: string
+          id: string
+        }> | undefined
+
+        if (!messagesResult) return undefined
+
+        // Find the assistant message and extract text parts
+        const assistantMsg = messagesResult.find((m) => m.role === "assistant")
+        if (!assistantMsg) return undefined
+
+        // The message may have parts embedded or we need to get them from
+        // the parts endpoint. For the SDK v2, messages include part data
+        // in the response. Check for a text content field.
+        const msgAny = assistantMsg as Record<string, unknown>
+        let titleText: string | undefined
+
+        // Try to get text from parts if they exist on the message
+        if (Array.isArray(msgAny.parts)) {
+          for (const part of msgAny.parts as Array<{ type: string; text?: string }>) {
+            if (part.type === "text" && part.text) {
+              titleText = part.text.trim()
+              break
+            }
+          }
+        }
+
+        // Fallback: look at content field
+        if (!titleText && typeof msgAny.content === "string") {
+          titleText = (msgAny.content as string).trim()
+        }
+
+        // Clean up: delete the temporary session (best-effort)
+        try {
+          await freshClient.session.delete({ sessionID, directory })
+        } catch {
+          // Ignore cleanup errors
+        }
+
+        if (!titleText) return undefined
+
+        // Clean up the title: remove quotes, trailing punctuation
+        titleText = titleText
+          .replace(/^["'`]+|["'`]+$/g, "")
+          .replace(/[.!?]+$/, "")
+          .trim()
+
+        logInfo(`generateTitle: AI generated title — "${titleText}"`)
+        return titleText || undefined
+      } catch (promptErr) {
+        // Best-effort cleanup of the session
+        try {
+          await client.session.delete({ sessionID, directory })
+        } catch {
+          // Ignore
+        }
+        throw promptErr
+      }
+    } catch (err) {
+      logWarn(`generateTitle: failed — ${err instanceof Error ? err.message : String(err)}`)
+      return undefined
+    }
+  }
+
+  /** Unwrap SDK response data (shared helper for generateTitle). */
+  private _unwrapSdkData(result: unknown): unknown {
+    if (!result || typeof result !== "object") return undefined
+    if ("error" in result && (result as { error?: unknown }).error) return undefined
+    if ("data" in result) return (result as { data?: unknown }).data
+    return undefined
   }
 
   /** Current status snapshot (used by Doctor command). */

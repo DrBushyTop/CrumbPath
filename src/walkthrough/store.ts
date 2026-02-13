@@ -275,6 +275,97 @@ export class WalkthroughStore implements vscode.Disposable {
     }
   }
 
+  /**
+   * Retrieve the raw (unparsed) draft data for a given name.
+   * Used when persisting a draft to the repo as JSON.
+   *
+   * @returns The raw data object or `undefined` if not found.
+   */
+  getDraftRaw(name: string): unknown | undefined {
+    const ctx = this._requireContext()
+    const key = DRAFT_KEY_PREFIX + name
+    return ctx.workspaceState.get<unknown>(key) ?? undefined
+  }
+
+  // -----------------------------------------------------------------------
+  // Public API – save draft to repo
+  // -----------------------------------------------------------------------
+
+  /**
+   * Persist a cached draft walkthrough to the repository as
+   * `.crumbpath/<name>.json`.
+   *
+   * After a successful write the draft is removed from workspaceState so
+   * it no longer appears as a separate "(draft)" entry.
+   *
+   * @param name - The draft identifier to save.
+   * @param overwrite - When `true`, overwrite an existing repo file with the
+   *   same name. When `false` (default) the call throws if a collision is
+   *   detected.
+   * @returns The URI of the written file.
+   * @throws {Error} if the draft doesn't exist, no workspace is open, or a
+   *   name collision is detected and `overwrite` is false.
+   */
+  async saveToRepo(
+    name: string,
+    overwrite = false,
+  ): Promise<vscode.Uri> {
+    const ctx = this._requireContext()
+    const root = this._workspaceRoot()
+    if (!root) {
+      throw new Error(
+        "WalkthroughStore: no workspace folder open — cannot save to repository",
+      )
+    }
+
+    // Retrieve raw draft data
+    const raw = this.getDraftRaw(name)
+    if (raw == null) {
+      throw new Error(
+        `WalkthroughStore: draft "${name}" not found — nothing to save`,
+      )
+    }
+
+    // Validate before writing (belt-and-suspenders)
+    parseWalkthroughJson(raw, `draft:${name}`)
+
+    const crumbpathUri = vscode.Uri.joinPath(root.uri, CRUMBPATH_DIR)
+    const fileUri = vscode.Uri.joinPath(crumbpathUri, `${name}.json`)
+
+    // Check for name collisions
+    if (!overwrite) {
+      try {
+        await vscode.workspace.fs.stat(fileUri)
+        // File exists — collision
+        throw new Error(
+          `A walkthrough named "${name}" already exists in the repository ` +
+            `(.crumbpath/${name}.json). Use overwrite or choose a different name.`,
+        )
+      } catch (err) {
+        // If stat threw because the file doesn't exist, that's expected — continue.
+        // Re-throw our own collision error.
+        if (err instanceof Error && err.message.includes("already exists")) {
+          throw err
+        }
+        // FileNotFound is fine
+      }
+    }
+
+    // Write the file (creates the directory if needed via workspace.fs)
+    const bytes = new TextEncoder().encode(JSON.stringify(raw, null, 2))
+    await vscode.workspace.fs.writeFile(fileUri, bytes)
+
+    logInfo(`WalkthroughStore: saved draft "${name}" to repo — ${fileUri.fsPath}`)
+
+    // Remove the draft from workspaceState
+    await this.deleteDraft(name)
+
+    // Fire change event so tree refreshes
+    this._onDidChange.fire()
+
+    return fileUri
+  }
+
   // -----------------------------------------------------------------------
   // Public API – combined
   // -----------------------------------------------------------------------

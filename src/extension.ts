@@ -1,11 +1,11 @@
 import * as vscode from "vscode"
-import { initLogChannel, logInfo, logWarn } from "./log.js"
+import { initLogChannel, logInfo, logWarn, logError } from "./log.js"
 import { OpenCodeBridge } from "./opencode/bridge.js"
 import { getOpenCodeConfigDir } from "./opencode/configDir.js"
-import { runGenerate } from "./opencode/generate.js"
+import { runGenerateWithInputs } from "./opencode/generate.js"
 import { runDoctor } from "./opencode/doctor.js"
 import { WalkthroughStore } from "./walkthrough/store.js"
-import { WalkthroughTreeProvider, type RevealNodePayload } from "./walkthrough/treeView.js"
+import { WalkthroughTreeProvider, WalkthroughTreeItem, type RevealNodePayload } from "./walkthrough/treeView.js"
 import { navigateToNode, navigateToResolvedTarget } from "./navigator/navigator.js"
 import {
   selectEdgeCallsiteTarget,
@@ -212,10 +212,10 @@ export function activate(context: vscode.ExtensionContext) {
 
   // --- Command: crumbpath.generate -------------------------------------------
   // Spec: docs/walkthrough-extension/extension-architecture.md#L45
-  // Full generation pipeline: prompt → name → save target → OpenCode run →
-  // parse → save → refresh → open viewer.
+  // Single-step generation pipeline: prompt → AI-generate title (small model) →
+  // OpenCode run → parse → save draft → refresh → open viewer.
   context.subscriptions.push(
-    vscode.commands.registerCommand("crumbpath.generate", async () => {
+    vscode.commands.registerCommand("crumbpath.generate", async (args?: unknown) => {
       logInfo("Command: crumbpath.generate")
 
       // Check availability first and show actionable error if missing
@@ -227,13 +227,16 @@ export function activate(context: vscode.ExtensionContext) {
         return
       }
 
-      await runGenerate({
-        bridge: bridge!,
-        store: store!,
-        webviewViewer: webviewViewer!,
-        guidanceController,
-        treeProvider,
-      })
+      await runGenerateWithInputs(
+        {
+          bridge: bridge!,
+          store: store!,
+          webviewViewer: webviewViewer!,
+          guidanceController,
+          treeProvider,
+        },
+        (args as unknown as Record<string, unknown> | undefined) ?? undefined,
+      )
     }),
   )
 
@@ -312,6 +315,90 @@ export function activate(context: vscode.ExtensionContext) {
         drift,
       )
     }),
+  )
+
+  // --- Command: crumbpath.saveToRepo ------------------------------------------
+  // Persists a cached (draft) walkthrough to the repository as
+  // `.crumbpath/<name>.json`. Triggered from the tree view context menu or
+  // command palette.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "crumbpath.saveToRepo",
+      async (treeItem?: WalkthroughTreeItem) => {
+        logInfo("Command: crumbpath.saveToRepo")
+
+        // Determine the draft name — from tree item or QuickPick fallback
+        let draftName: string | undefined
+
+        if (
+          treeItem instanceof WalkthroughTreeItem &&
+          treeItem.meta.kind === "walkthrough" &&
+          treeItem.meta.stored.source === "draft"
+        ) {
+          draftName = treeItem.meta.stored.name
+        } else {
+          // Fallback: show a QuickPick of all drafts
+          const drafts = await store!.listDrafts()
+          if (drafts.length === 0) {
+            vscode.window.showInformationMessage(
+              "CrumbPath: No cached (draft) walkthroughs to save.",
+            )
+            return
+          }
+
+          const pick = await vscode.window.showQuickPick(
+            drafts.map((d) => ({
+              label: d.name,
+              detail: `${d.walkthrough.nodes.length} nodes, ${d.walkthrough.steps.length} steps`,
+            })),
+            { placeHolder: "Select a draft walkthrough to save in repository" },
+          )
+          if (!pick) return
+          draftName = pick.label
+        }
+
+        // Attempt to save to repo
+        try {
+          const uri = await store!.saveToRepo(draftName)
+          logInfo(`crumbpath.saveToRepo: saved "${draftName}" → ${uri.fsPath}`)
+
+          // Refresh tree to reflect the source change (draft → repo)
+          await treeProvider!.refresh()
+
+          vscode.window.showInformationMessage(
+            `CrumbPath: Walkthrough "${draftName}" saved to repository (.crumbpath/${draftName}.json).`,
+          )
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+
+          // Name collision — offer to overwrite
+          if (msg.includes("already exists")) {
+            const overwrite = await vscode.window.showWarningMessage(
+              `CrumbPath: ${msg}`,
+              "Overwrite",
+              "Cancel",
+            )
+            if (overwrite === "Overwrite") {
+              try {
+                const uri = await store!.saveToRepo(draftName, true)
+                logInfo(`crumbpath.saveToRepo: overwrote "${draftName}" → ${uri.fsPath}`)
+                await treeProvider!.refresh()
+                vscode.window.showInformationMessage(
+                  `CrumbPath: Walkthrough "${draftName}" saved to repository (overwritten).`,
+                )
+              } catch (innerErr) {
+                const innerMsg = innerErr instanceof Error ? innerErr.message : String(innerErr)
+                logError(`crumbpath.saveToRepo: overwrite error — ${innerMsg}`)
+                vscode.window.showErrorMessage(`CrumbPath: Failed to save — ${innerMsg}`)
+              }
+            }
+          } else {
+            logError(`crumbpath.saveToRepo: error — ${msg}`)
+            vscode.window.showErrorMessage(`CrumbPath: Failed to save — ${msg}`)
+          }
+        }
+      },
+    ),
   )
 
   // --- Command: crumbpath.validateDrift --------------------------------------

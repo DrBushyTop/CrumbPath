@@ -10,6 +10,9 @@ node_modules/
 # Test artifacts
 .vscode-test/
 
+# Local E2E outputs (generated walkthrough artifacts)
+e2e-artifacts/
+
 # Packaging
 *.vsix
 

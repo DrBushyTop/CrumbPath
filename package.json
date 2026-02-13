@@ -17,6 +17,7 @@
     "onCommand:crumbpath.validateDrift",
     "onCommand:crumbpath.regenerateStep",
     "onCommand:crumbpath.publishToRepo",
+    "onCommand:crumbpath.saveToRepo",
     "onCommand:crumbpath.exportMermaid",
     "onCommand:crumbpath.doctor",
     "onCommand:crumbpath.peekStepNotes",
@@ -62,6 +63,11 @@
       {
         "command": "crumbpath.publishToRepo",
         "title": "CrumbPath: Publish to Repo"
+      },
+      {
+        "command": "crumbpath.saveToRepo",
+        "title": "CrumbPath: Save in Repository",
+        "icon": "$(cloud-upload)"
       },
       {
         "command": "crumbpath.exportMermaid",
@@ -134,6 +140,18 @@
           "when": "view == crumbpath.walkthroughs",
           "group": "navigation@1"
         }
+      ],
+      "view/item/context": [
+        {
+          "command": "crumbpath.saveToRepo",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.walkthrough.draft",
+          "group": "inline@0"
+        },
+        {
+          "command": "crumbpath.saveToRepo",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.walkthrough.draft",
+          "group": "1_save@0"
+        }
       ]
     }
   },
@@ -150,6 +168,7 @@
     "test:layer1": "vitest run",
     "compile-tests": "tsc -p tsconfig.test.json",
     "test:integration": "bun run build && bun run compile-tests && vscode-test",
+    "test:e2e:walkthroughs": "bun run build && bun run compile-tests && bunx vscode-test --config .vscode-test.e2e.mjs",
     "test:layer2": "bun run test:integration",
     "test:ci": "bun run test:layer0 && bun run test:layer1 && bun run test:layer2",
     "package": "bun run typecheck && bun run build:production",
@@ -170,6 +189,7 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
+    "@opencode-ai/sdk": "1.1.61",
     "markdown-it": "^14.1.0",
     "mermaid": "^11.6.0",
     "zod": "^4.3.6"

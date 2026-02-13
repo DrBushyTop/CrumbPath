@@ -6,7 +6,8 @@
       "permission": {
         "edit": {
           "*": "deny",
-          ".crumbpath/**": "allow"
+          ".crumbpath/**": "allow",
+          "**/.crumbpath/**": "allow"
         },
         "bash": "deny",
         "external_directory": "deny",
