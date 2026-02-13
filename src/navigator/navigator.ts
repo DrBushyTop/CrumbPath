@@ -27,6 +27,14 @@ export type NavigationResult =
   | { status: "no-file"; nodeId: string }
   | { status: "symbol-not-found"; symbol: SymbolInfo }
 
+/** Options controlling how a navigation opens in the editor. */
+export interface NavigationDisplayOptions {
+  /** Which editor column to open the document in. */
+  viewColumn?: vscode.ViewColumn
+  /** When true, the editor opened by this call will not take focus. */
+  preserveFocus?: boolean
+}
+
 // ---- Helpers --------------------------------------------------------------
 
 /** Convert our 0-based Range type to a VS Code Range. */
@@ -175,19 +183,21 @@ async function lookupSymbol(
  * @param node           - The walkthrough node to navigate to.
  * @param workspaceRoot  - Absolute URI of the workspace root.
  * @param preferType     - Optional target type preference for selection.
+ * @param displayOpts    - Optional display options (viewColumn, preserveFocus).
  * @returns The outcome of the navigation attempt.
  */
 export async function navigateToNode(
   node: WalkthroughNode,
   workspaceRoot: vscode.Uri,
   preferType?: "definition" | "callsite" | "related",
+  displayOpts?: NavigationDisplayOptions,
 ): Promise<NavigationResult> {
   // -- Try node.targets first (guided UX) ---------------------------------
   // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L48
   if (node.targets && node.targets.length > 0) {
     const resolved = selectNodePrimaryTarget(node, preferType)
     if (resolved) {
-      const result = await navigateToResolvedTarget(resolved, workspaceRoot)
+      const result = await navigateToResolvedTarget(resolved, workspaceRoot, displayOpts)
       if (result.status === "ok") {
         return result
       }
@@ -223,7 +233,8 @@ export async function navigateToNode(
     const vsRange = toVscodeRange(node.range!)
     const editor = await vscode.window.showTextDocument(doc, {
       selection: vsRange,
-      preserveFocus: false,
+      preserveFocus: displayOpts?.preserveFocus ?? false,
+      viewColumn: displayOpts?.viewColumn,
     })
     editor.revealRange(vsRange, vscode.TextEditorRevealType.InCenterIfOutsideViewport)
 
@@ -239,7 +250,8 @@ export async function navigateToNode(
     if (symbolRange) {
       const editor = await vscode.window.showTextDocument(doc, {
         selection: symbolRange,
-        preserveFocus: false,
+        preserveFocus: displayOpts?.preserveFocus ?? false,
+        viewColumn: displayOpts?.viewColumn,
       })
       editor.revealRange(symbolRange, vscode.TextEditorRevealType.InCenterIfOutsideViewport)
 
@@ -261,7 +273,8 @@ export async function navigateToNode(
   const topRange = new vscode.Range(0, 0, 0, 0)
   await vscode.window.showTextDocument(doc, {
     selection: topRange,
-    preserveFocus: false,
+    preserveFocus: displayOpts?.preserveFocus ?? false,
+    viewColumn: displayOpts?.viewColumn,
   })
 
   return { status: "ok", method: "fallback" }
@@ -276,6 +289,7 @@ export async function navigateToNode(
 export async function navigateToResolvedTarget(
   target: ResolvedTarget,
   workspaceRoot: vscode.Uri,
+  displayOpts?: NavigationDisplayOptions,
 ): Promise<NavigationResult> {
   const fileUri = vscode.Uri.joinPath(workspaceRoot, target.file)
 
@@ -291,7 +305,8 @@ export async function navigateToResolvedTarget(
     const vsRange = toVscodeRange(target.range)
     const editor = await vscode.window.showTextDocument(doc, {
       selection: vsRange,
-      preserveFocus: false,
+      preserveFocus: displayOpts?.preserveFocus ?? false,
+      viewColumn: displayOpts?.viewColumn,
     })
     editor.revealRange(vsRange, vscode.TextEditorRevealType.InCenterIfOutsideViewport)
 
@@ -308,7 +323,8 @@ export async function navigateToResolvedTarget(
   const topRange = new vscode.Range(0, 0, 0, 0)
   await vscode.window.showTextDocument(doc, {
     selection: topRange,
-    preserveFocus: false,
+    preserveFocus: displayOpts?.preserveFocus ?? false,
+    viewColumn: displayOpts?.viewColumn,
   })
 
   return { status: "ok", method: "fallback" }

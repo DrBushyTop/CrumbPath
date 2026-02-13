@@ -210,7 +210,7 @@ const window = {
       },
       visible: true,
       active: true,
-      viewColumn: 2, // ViewColumn.Beside
+      viewColumn: 1, // ViewColumn.One (main editor column)
       reveal: () => {},
       dispose: () => { disposeEmitter.fire() },
       onDidDispose: disposeEmitter.event,
@@ -224,7 +224,9 @@ const window = {
     dispose: () => {},
   }),
   activeTextEditor: undefined as unknown,
+  visibleTextEditors: [] as unknown[],
   onDidChangeActiveTextEditor: () => ({ dispose: () => {} }),
+  onDidChangeVisibleTextEditors: () => ({ dispose: () => {} }),
   onDidChangeTextEditorSelection: () => ({ dispose: () => {} }),
 }
 

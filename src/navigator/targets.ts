@@ -254,6 +254,58 @@ export function computeAllFocusTargets(
   return result
 }
 
+// ---- Node-level navigation order ------------------------------------------
+
+/**
+ * Compute a deterministic ordered list of unique node IDs for node-level
+ * navigation (Next/Prev).
+ *
+ * The order is derived from the walkthrough steps:
+ *   1. Iterate steps in order.
+ *   2. For each step, collect nodeIds in the step's focus ordering:
+ *      - focus.primaryNodeId first
+ *      - then substep nodeIds in order
+ *      - then remaining step.nodeIds in order
+ *   3. Deduplicate globally: only the first occurrence of a nodeId is kept.
+ *
+ * This gives a stable, user-visible ordering that matches the walkthrough
+ * narration without sub-target granularity.
+ */
+export function computeNodeNavigationOrder(
+  steps: WalkthroughStep[],
+): string[] {
+  const result: string[] = []
+  const seen = new Set<string>()
+
+  for (const step of steps) {
+    // Phase 1: focus.primaryNodeId
+    if (step.focus?.primaryNodeId && !seen.has(step.focus.primaryNodeId)) {
+      seen.add(step.focus.primaryNodeId)
+      result.push(step.focus.primaryNodeId)
+    }
+
+    // Phase 2: substeps in order
+    if (step.substeps) {
+      for (const substep of step.substeps) {
+        if (!seen.has(substep.nodeId)) {
+          seen.add(substep.nodeId)
+          result.push(substep.nodeId)
+        }
+      }
+    }
+
+    // Phase 3: remaining nodeIds in order
+    for (const nodeId of step.nodeIds) {
+      if (!seen.has(nodeId)) {
+        seen.add(nodeId)
+        result.push(nodeId)
+      }
+    }
+  }
+
+  return result
+}
+
 // ---- Internal helpers -----------------------------------------------------
 
 /** Map StepFocus.mode to a preferred target type. */

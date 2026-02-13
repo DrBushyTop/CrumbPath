@@ -5,8 +5,10 @@ import { getOpenCodeConfigDir } from "./opencode/configDir.js"
 import { runGenerateWithInputs } from "./opencode/generate.js"
 import { runDoctor } from "./opencode/doctor.js"
 import { WalkthroughStore } from "./walkthrough/store.js"
+import type { StoredWalkthrough } from "./walkthrough/store.js"
 import { WalkthroughTreeProvider, WalkthroughTreeItem, type RevealNodePayload } from "./walkthrough/treeView.js"
 import { navigateToNode, navigateToResolvedTarget } from "./navigator/navigator.js"
+import type { NavigationDisplayOptions } from "./navigator/navigator.js"
 import {
   selectEdgeCallsiteTarget,
   computeStepFocusTargets,
@@ -119,6 +121,45 @@ export function activate(context: vscode.ExtensionContext) {
 
   // --- Tree View commands ----------------------------------------------------
 
+  async function openStoredWalkthrough(
+    stored: StoredWalkthrough,
+    opts?: { stepIndex?: number; focusNodeId?: string },
+  ): Promise<void> {
+    // Compute drift on open (deterministic, one-shot)
+    const folders = vscode.workspace.workspaceFolders
+    let drift: DriftReport | undefined
+    let reanalysis: ReanalysisSignal | undefined
+    let fallback: FallbackDetection | undefined
+
+    fallback = detectFallbackMode(stored.walkthrough)
+
+    if (folders && folders.length > 0) {
+      const workspaceRoot = folders[0].uri.fsPath
+      drift = computeNodeDrift(stored.walkthrough, workspaceRoot)
+      reanalysis = computeReanalysisSignal({
+        nodeStatuses: drift,
+        edges: stored.walkthrough.edges,
+        nodes: stored.walkthrough.nodes,
+      })
+    }
+
+    webviewViewer!.open(
+      stored.walkthrough,
+      stored.name,
+      drift,
+      reanalysis,
+      fallback,
+    )
+
+    guidanceController?.setWalkthrough(stored.name, stored.walkthrough, drift)
+
+    if (opts?.focusNodeId) {
+      guidanceController?.setFocusNode(opts.focusNodeId)
+    } else if (opts?.stepIndex !== undefined) {
+      guidanceController?.setStepIndex(opts.stepIndex)
+    }
+  }
+
   // Refresh: reload all walkthroughs and refresh tree
   context.subscriptions.push(
     vscode.commands.registerCommand("crumbpath.refreshWalkthroughs", () => {
@@ -145,7 +186,11 @@ export function activate(context: vscode.ExtensionContext) {
         // Update guidance state: set focus to the revealed node
         guidanceController?.setFocusNode(payload.nodeId)
 
-        const result = await navigateToNode(payload.node, folders[0].uri)
+        // Highlight in the Mermaid diagram
+        webviewViewer?.highlightNode(payload.nodeId)
+
+        const displayOpts = SPLIT_VIEW_OPTS
+        const result = await navigateToNode(payload.node, folders[0].uri, undefined, displayOpts)
 
         if (result.status === "file-not-found") {
           vscode.window.showWarningMessage(
@@ -274,47 +319,161 @@ export function activate(context: vscode.ExtensionContext) {
 
       logInfo(`crumbpath.open: opening "${picked.label}"`)
 
-      // Compute drift on open (deterministic, one-shot)
-      // Spec: docs/walkthrough-extension/overview.md#L42
-      const folders = vscode.workspace.workspaceFolders
-      let drift: DriftReport | undefined
-      let reanalysis: ReanalysisSignal | undefined
-      let fallback: FallbackDetection | undefined
-
-      // Detect fallback mode from walkthrough content
-      fallback = detectFallbackMode(picked.stored.walkthrough)
-
-      if (folders && folders.length > 0) {
-        const workspaceRoot = folders[0].uri.fsPath
-        drift = computeNodeDrift(picked.stored.walkthrough, workspaceRoot)
-        reanalysis = computeReanalysisSignal({
-          nodeStatuses: drift,
-          edges: picked.stored.walkthrough.edges,
-          nodes: picked.stored.walkthrough.nodes,
-        })
-        logInfo(
-          `crumbpath.open: drift computed — ` +
-            `${[...drift.values()].filter((d) => d.status !== "unchanged").length} drifted node(s), ` +
-            `reanalysis=${reanalysis.reanalysisNeeded}, ` +
-            `fallback=${fallback.fallbackMode}`,
-        )
-      }
-
-      webviewViewer!.open(
-        picked.stored.walkthrough,
-        picked.stored.name,
-        drift,
-        reanalysis,
-        fallback,
-      )
-
-      // Set guidance controller state for the opened walkthrough
-      guidanceController?.setWalkthrough(
-        picked.stored.name,
-        picked.stored.walkthrough,
-        drift,
-      )
+      await openStoredWalkthrough(picked.stored)
     }),
+  )
+
+  // --- Command: crumbpath.openTreeItem ---------------------------------------
+  // Open the walkthrough represented by a tree item (walkthrough/step/node).
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "crumbpath.openTreeItem",
+      async (treeItem?: WalkthroughTreeItem) => {
+        logInfo("Command: crumbpath.openTreeItem")
+
+        if (!treeItem || !(treeItem instanceof WalkthroughTreeItem)) {
+          // Fallback to the QuickPick-based open command
+          await vscode.commands.executeCommand("crumbpath.open")
+          return
+        }
+
+        const meta = treeItem.meta
+        switch (meta.kind) {
+          case "walkthrough":
+            await openStoredWalkthrough(meta.stored)
+            return
+          case "step": {
+            const stepIdx = meta.stored.walkthrough.steps.findIndex(
+              (s) => s.id === meta.step.id,
+            )
+            await openStoredWalkthrough(meta.stored, {
+              stepIndex: stepIdx >= 0 ? stepIdx : 0,
+            })
+            return
+          }
+          case "node":
+            await openStoredWalkthrough(meta.stored, {
+              focusNodeId: meta.node.id,
+            })
+            return
+          default:
+            return
+        }
+      },
+    ),
+  )
+
+  // --- Command: crumbpath.peekStepNotesFromTree ------------------------------
+  // Opens the walkthrough and shows the step narration (peek-notes doc).
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "crumbpath.peekStepNotesFromTree",
+      async (treeItem?: WalkthroughTreeItem) => {
+        logInfo("Command: crumbpath.peekStepNotesFromTree")
+
+        if (!treeItem || !(treeItem instanceof WalkthroughTreeItem) || treeItem.meta.kind !== "step") {
+          // Fallback: try the existing command (requires active step)
+          await vscode.commands.executeCommand("crumbpath.peekStepNotes")
+          return
+        }
+
+        const meta = treeItem.meta
+        const stepIdx = meta.stored.walkthrough.steps.findIndex(
+          (s) => s.id === meta.step.id,
+        )
+        await openStoredWalkthrough(meta.stored, {
+          stepIndex: stepIdx >= 0 ? stepIdx : 0,
+        })
+        await vscode.commands.executeCommand("crumbpath.peekStepNotes")
+      },
+    ),
+  )
+
+  // --- Command: crumbpath.revealNodeFromTree ---------------------------------
+  // Context-menu wrapper around crumbpath.revealNode.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "crumbpath.revealNodeFromTree",
+      async (treeItem?: WalkthroughTreeItem) => {
+        logInfo("Command: crumbpath.revealNodeFromTree")
+
+        if (!treeItem || !(treeItem instanceof WalkthroughTreeItem) || treeItem.meta.kind !== "node") {
+          return
+        }
+
+        const payload: RevealNodePayload = {
+          walkthroughName: treeItem.meta.stored.name,
+          nodeId: treeItem.meta.node.id,
+          node: treeItem.meta.node,
+        }
+        await vscode.commands.executeCommand("crumbpath.revealNode", payload)
+      },
+    ),
+  )
+
+  // --- Command: crumbpath.copyNodeId -----------------------------------------
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "crumbpath.copyNodeId",
+      async (treeItem?: WalkthroughTreeItem) => {
+        logInfo("Command: crumbpath.copyNodeId")
+
+        if (!treeItem || !(treeItem instanceof WalkthroughTreeItem) || treeItem.meta.kind !== "node") {
+          return
+        }
+
+        await vscode.env.clipboard.writeText(treeItem.meta.node.id)
+        vscode.window.showInformationMessage(
+          `CrumbPath: Copied node id "${treeItem.meta.node.id}"`,
+        )
+      },
+    ),
+  )
+
+  // --- Command: crumbpath.deleteTreeItem -------------------------------------
+  // Delete a walkthrough (draft or repo) from the tree.
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      "crumbpath.deleteTreeItem",
+      async (treeItem?: WalkthroughTreeItem) => {
+        logInfo("Command: crumbpath.deleteTreeItem")
+
+        if (!treeItem || !(treeItem instanceof WalkthroughTreeItem) || treeItem.meta.kind !== "walkthrough") {
+          return
+        }
+
+        const stored = treeItem.meta.stored
+        const label = stored.source === "draft" ? `${stored.name} (draft)` : stored.name
+        const confirm = await vscode.window.showWarningMessage(
+          `CrumbPath: Delete walkthrough "${label}"?`,
+          { modal: true, detail: stored.source === "draft" ? "This removes the cached draft from this workspace." : "This deletes .crumbpath/<name>.json from your repository." },
+          "Delete",
+          "Cancel",
+        )
+        if (confirm !== "Delete") return
+
+        try {
+          if (stored.source === "draft") {
+            await store!.deleteDraft(stored.name)
+          } else {
+            await store!.deleteRepoWalkthrough(stored.name)
+          }
+
+          if (guidanceController?.state.activeWalkthroughId === stored.name) {
+            guidanceController.clear()
+          }
+
+          await treeProvider!.refresh()
+          vscode.window.showInformationMessage(
+            `CrumbPath: Deleted walkthrough "${label}"`,
+          )
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          logError(`crumbpath.deleteTreeItem: error — ${msg}`)
+          vscode.window.showErrorMessage(`CrumbPath: Failed to delete — ${msg}`)
+        }
+      },
+    ),
   )
 
   // --- Command: crumbpath.saveToRepo ------------------------------------------
@@ -455,6 +614,18 @@ export function deactivate() {
 }
 
 // ---------------------------------------------------------------------------
+// Split-view display options
+// All navigation from the viewer opens code in a side pane (Beside) with
+// preserveFocus so the walkthrough viewer keeps commanding position.
+// ---------------------------------------------------------------------------
+
+/** Display options for split-view navigation (always active). */
+const SPLIT_VIEW_OPTS: NavigationDisplayOptions = {
+  viewColumn: vscode.ViewColumn.Beside,
+  preserveFocus: true,
+}
+
+// ---------------------------------------------------------------------------
 // Webview round-trip message handler
 // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L184
 // ---------------------------------------------------------------------------
@@ -485,7 +656,10 @@ async function handleWebviewMessage(
         logInfo(`Webview nodeClick: navigating to node "${msg.nodeId}"`)
         // Update guidance state
         guidanceController?.setFocusNode(msg.nodeId)
-        await navigateToNode(node, workspaceRoot)
+        // Highlight in the Mermaid diagram
+        viewer.highlightNode(msg.nodeId)
+        const displayOpts = SPLIT_VIEW_OPTS
+        await navigateToNode(node, workspaceRoot, undefined, displayOpts)
       } else {
         logWarn(`Webview nodeClick: node "${msg.nodeId}" not found in walkthrough`)
       }
@@ -502,7 +676,8 @@ async function handleWebviewMessage(
             `Webview edgeClick: navigating to ${target.targetType ?? "fallback"} ` +
               `target in ${target.file}`,
           )
-          await navigateToResolvedTarget(target, workspaceRoot)
+          const displayOpts = SPLIT_VIEW_OPTS
+          await navigateToResolvedTarget(target, workspaceRoot, displayOpts)
         } else {
           logWarn(`Webview edgeClick: no target found for edge ${msg.from} -> ${msg.to}`)
         }
@@ -511,7 +686,8 @@ async function handleWebviewMessage(
         logInfo(`Webview edgeClick: edge not found, navigating to "to" node`)
         const toNode = wt.nodes.find((n) => n.id === msg.to)
         if (toNode) {
-          await navigateToNode(toNode, workspaceRoot)
+          const displayOpts = SPLIT_VIEW_OPTS
+          await navigateToNode(toNode, workspaceRoot, undefined, displayOpts)
         }
       }
       break
@@ -526,6 +702,15 @@ async function handleWebviewMessage(
       // Update guidance state
       guidanceController?.setStepIndex(viewer.currentStepIndex)
 
+      // Highlight the step's primary focus node in the Mermaid diagram
+      const highlightNodeId = step.focus?.primaryNodeId ?? step.nodeIds[0]
+      if (highlightNodeId) {
+        viewer.highlightNode(highlightNodeId)
+      }
+
+      // Compute display options for split-view
+      const displayOpts = SPLIT_VIEW_OPTS
+
       // Compute focus targets for this step and navigate to the first one
       const stepTargets = computeStepFocusTargets(step, wt.nodes)
       if (stepTargets.length > 0) {
@@ -534,7 +719,7 @@ async function handleWebviewMessage(
           `Webview stepChange: navigating to focus target "${target.nodeId}" ` +
             `(${target.targetType ?? target.source})`,
         )
-        await navigateToResolvedTarget(target, workspaceRoot)
+        await navigateToResolvedTarget(target, workspaceRoot, displayOpts)
       } else {
         // Absolute fallback: first node in the step
         const fallbackNodeId = step.focus?.primaryNodeId ?? step.nodeIds[0]
@@ -542,7 +727,7 @@ async function handleWebviewMessage(
           const node = wt.nodes.find((n) => n.id === fallbackNodeId)
           if (node) {
             logInfo(`Webview stepChange: fallback navigation to node "${fallbackNodeId}"`)
-            await navigateToNode(node, workspaceRoot)
+            await navigateToNode(node, workspaceRoot, undefined, displayOpts)
           }
         }
       }
@@ -556,7 +741,7 @@ async function handleWebviewMessage(
       break
     }
 
-    // "ready" and "toggleAscii" don't require navigation
+    // "ready" doesn't require navigation
     default:
       break
   }
@@ -599,10 +784,16 @@ async function advanceFocusCursor(direction: "next" | "prev"): Promise<void> {
       return
     }
 
+    // Highlight the active node in the Mermaid diagram
+    if (target.nodeId && webviewViewer) {
+      webviewViewer.highlightNode(target.nodeId)
+    }
+
     const folders = vscode.workspace.workspaceFolders
     if (!folders || folders.length === 0) return
 
-    await navigateToResolvedTarget(target, folders[0].uri)
+    const displayOpts = SPLIT_VIEW_OPTS
+    await navigateToResolvedTarget(target, folders[0].uri, displayOpts)
     return
   }
 
@@ -639,7 +830,8 @@ async function advanceFocusCursor(direction: "next" | "prev"): Promise<void> {
       `step=${entry.stepIndex} node="${entry.target.nodeId}"`,
   )
 
-  await navigateToResolvedTarget(entry.target, folders[0].uri)
+  const displayOpts = SPLIT_VIEW_OPTS
+  await navigateToResolvedTarget(entry.target, folders[0].uri, displayOpts)
 }
 
 /**

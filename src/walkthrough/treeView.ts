@@ -24,6 +24,7 @@ import { logInfo } from "../log.js"
 
 /** Context value used to identify item types in `when` clauses. */
 export const CONTEXT_WALKTHROUGH = "crumbpath.walkthrough"
+export const CONTEXT_WALKTHROUGH_DRAFT = "crumbpath.walkthrough.draft"
 export const CONTEXT_STEP = "crumbpath.step"
 export const CONTEXT_NODE = "crumbpath.node"
 export const CONTEXT_GENERATING = "crumbpath.generating"
@@ -319,7 +320,7 @@ export class WalkthroughTreeProvider
         new WalkthroughTreeItem(
           stored.name,
           vscode.TreeItemCollapsibleState.Expanded,
-          CONTEXT_WALKTHROUGH,
+          stored.source === "draft" ? CONTEXT_WALKTHROUGH_DRAFT : CONTEXT_WALKTHROUGH,
           { kind: "walkthrough", stored },
         ),
       )

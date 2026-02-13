@@ -118,42 +118,45 @@ describe("GuidanceController", () => {
     expect(state.activeStepIndex).toBe(0)
   })
 
-  it("advance('next') moves cursor forward deterministically", () => {
+  it("advance('next') moves to the next node (node-level navigation)", () => {
     controller.setWalkthrough("test-wt", mkWalkthrough())
 
-    // Initial: cursor at 0 (n1 in step 0)
-    expect(controller.focusCursor).toBe(0)
+    // Initial: nodeNavCursor at 0 (n1)
+    expect(controller.nodeNavCursor).toBe(0)
+    expect(controller.nodeNavOrder[0]).toBe("n1")
 
-    // Advance to next
+    // Advance to next node
     const target1 = controller.advance("next")
     expect(target1).toBeDefined()
-    expect(controller.focusCursor).toBe(1)
+    expect(target1!.nodeId).toBe("n2")
+    expect(controller.nodeNavCursor).toBe(1)
 
     // Advance again
     const target2 = controller.advance("next")
     expect(target2).toBeDefined()
-    expect(controller.focusCursor).toBe(2)
+    expect(target2!.nodeId).toBe("n3")
+    expect(controller.nodeNavCursor).toBe(2)
   })
 
-  it("advance('prev') moves cursor backward with wrapping", () => {
+  it("advance('prev') moves to the previous node with wrapping", () => {
     controller.setWalkthrough("test-wt", mkWalkthrough())
 
-    // At cursor 0, prev should wrap to last
+    // At cursor 0, prev should wrap to last node
     const target = controller.advance("prev")
     expect(target).toBeDefined()
-    const totalTargets = controller.focusTargets.length
-    expect(controller.focusCursor).toBe(totalTargets - 1)
+    expect(controller.nodeNavCursor).toBe(controller.nodeNavOrder.length - 1)
+    expect(target!.nodeId).toBe("n3")
   })
 
-  it("advance wraps around at the end", () => {
+  it("advance wraps around at the end (node-level)", () => {
     controller.setWalkthrough("test-wt", mkWalkthrough())
 
-    const total = controller.focusTargets.length
+    const total = controller.nodeNavOrder.length
     // Advance total times → should wrap back to 0
     for (let i = 0; i < total; i++) {
       controller.advance("next")
     }
-    expect(controller.focusCursor).toBe(0)
+    expect(controller.nodeNavCursor).toBe(0)
   })
 
   it("clear resets all state", () => {
@@ -167,6 +170,8 @@ describe("GuidanceController", () => {
     expect(state.focusNodeId).toBeUndefined()
     expect(state.focusTarget).toBeUndefined()
     expect(controller.focusTargets.length).toBe(0)
+    expect(controller.nodeNavOrder.length).toBe(0)
+    expect(controller.nodeNavCursor).toBe(0)
   })
 
   it("fires onDidChange events on state changes", () => {
@@ -212,6 +217,33 @@ describe("GuidanceController", () => {
     // No walkthrough set
     const target = controller.advance("next")
     expect(target).toBeUndefined()
+  })
+
+  it("advance updates active step when moving to a node in a different step", () => {
+    controller.setWalkthrough("test-wt", mkWalkthrough())
+
+    // Initial state: step 0 (s1), node n1
+    expect(controller.state.activeStepIndex).toBe(0)
+
+    // n1 is in step 0, n2 is in step 0, n3 is in step 1
+    // Advance twice to get to n3 (step 1)
+    controller.advance("next") // n2 (still step 0)
+    expect(controller.state.activeStepIndex).toBe(0)
+
+    controller.advance("next") // n3 (step 1)
+    expect(controller.state.activeStepIndex).toBe(1)
+    expect(controller.state.focusNodeId).toBe("n3")
+  })
+
+  it("nodeNavOrder contains unique nodeIds in step order", () => {
+    controller.setWalkthrough("test-wt", mkWalkthrough())
+
+    // mkWalkthrough has:
+    // Step 1: nodeIds=["n1","n2"], focus.primaryNodeId="n1"
+    // Step 2: nodeIds=["n2","n3"], focus.primaryNodeId="n3"
+    // Expected order: n1 (focus s1), n2 (remaining s1), n3 (focus s2)
+    // n2 in step 2 is a duplicate, skipped
+    expect([...controller.nodeNavOrder]).toEqual(["n1", "n2", "n3"])
   })
 
   it("setFocusNode with nonexistent node does not crash", () => {

@@ -4,8 +4,11 @@
 // Content:
 //   - Step title + position (e.g. "Step 3/8")
 //   - Node label
-//   - node.summaryMd (if present)
-//   - Command links: Next, Prev, Open Viewer, Show In Graph
+//   - node.summaryMd (if present), or short narration excerpt
+//   - Drift status (if any)
+//
+// Navigation buttons intentionally omitted to keep the hover minimal;
+// use the webview or tree view for navigation.
 //
 // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L156
 // ---------------------------------------------------------------------------
@@ -70,6 +73,7 @@ export class GuidanceHoverProvider implements vscode.HoverProvider {
       step.nodeIds,
       wt.nodes,
       (nodeId) => this._controller.getNodeDrift(nodeId),
+      step,
     )
 
     // Find an entry whose range contains the hover position in this file
@@ -113,17 +117,8 @@ export class GuidanceHoverProvider implements vscode.HoverProvider {
     // Drift status if not unchanged
     const drift = this._controller.getNodeDrift(hit.nodeId)
     if (drift && drift !== "unchanged") {
-      md.appendMarkdown(`⚠ Drift: **${drift}**\n\n`)
+      md.appendMarkdown(`\u26A0 Drift: **${drift}**\n\n`)
     }
-
-    // Command links
-    md.appendMarkdown("---\n\n")
-    md.appendMarkdown(
-      `[Next](command:crumbpath.next) · ` +
-        `[Prev](command:crumbpath.prev) · ` +
-        `[Open Viewer](command:crumbpath.open) · ` +
-        `[Peek Notes](command:crumbpath.peekStepNotes)\n`,
-    )
 
     return new vscode.Hover(md, toVscodeRange(hit.range))
   }

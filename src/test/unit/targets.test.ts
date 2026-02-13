@@ -15,6 +15,7 @@ import {
   selectEdgeCallsiteTarget,
   computeStepFocusTargets,
   computeAllFocusTargets,
+  computeNodeNavigationOrder,
 } from "../../navigator/targets.js"
 import type {
   WalkthroughNode,
@@ -585,5 +586,115 @@ describe("computeAllFocusTargets", () => {
 
   it("returns empty for no steps", () => {
     expect(computeAllFocusTargets([], nodes)).toEqual([])
+  })
+})
+
+// ===========================================================================
+// Node navigation order (node-level Next/Prev)
+// ===========================================================================
+
+describe("computeNodeNavigationOrder", () => {
+  it("produces unique nodeIds in step focus order", () => {
+    const steps: WalkthroughStep[] = [
+      {
+        id: "s1",
+        title: "Step 1",
+        nodeIds: ["n1", "n2"],
+        narrationMd: "First",
+        focus: { primaryNodeId: "n1" },
+      },
+      {
+        id: "s2",
+        title: "Step 2",
+        nodeIds: ["n2", "n3"],
+        narrationMd: "Second",
+        focus: { primaryNodeId: "n3" },
+      },
+    ]
+
+    const order = computeNodeNavigationOrder(steps)
+    // n1 from step1 focus, n2 from step1 nodeIds, n3 from step2 focus
+    // n2 in step2 is a duplicate — skipped
+    expect(order).toEqual(["n1", "n2", "n3"])
+  })
+
+  it("respects substep ordering", () => {
+    const steps: WalkthroughStep[] = [
+      {
+        id: "s1",
+        title: "Step 1",
+        nodeIds: ["a", "b", "c", "d"],
+        narrationMd: "Step",
+        focus: { primaryNodeId: "a" },
+        substeps: [
+          { nodeId: "c" },
+          { nodeId: "b" },
+        ],
+      },
+    ]
+
+    const order = computeNodeNavigationOrder(steps)
+    // a (focus), c (substep 1), b (substep 2), d (remaining nodeIds)
+    expect(order).toEqual(["a", "c", "b", "d"])
+  })
+
+  it("deduplicates across steps", () => {
+    const steps: WalkthroughStep[] = [
+      {
+        id: "s1",
+        title: "Step 1",
+        nodeIds: ["x", "y"],
+        narrationMd: "First",
+      },
+      {
+        id: "s2",
+        title: "Step 2",
+        nodeIds: ["y", "z"],
+        narrationMd: "Second",
+      },
+      {
+        id: "s3",
+        title: "Step 3",
+        nodeIds: ["x", "z", "w"],
+        narrationMd: "Third",
+      },
+    ]
+
+    const order = computeNodeNavigationOrder(steps)
+    // x, y from step1; z from step2 (y duplicate); w from step3 (x, z duplicates)
+    expect(order).toEqual(["x", "y", "z", "w"])
+  })
+
+  it("returns empty for no steps", () => {
+    expect(computeNodeNavigationOrder([])).toEqual([])
+  })
+
+  it("returns empty for steps with no nodeIds", () => {
+    const steps: WalkthroughStep[] = [
+      {
+        id: "s1",
+        title: "Step 1",
+        nodeIds: [],
+        narrationMd: "Empty",
+      },
+    ]
+
+    expect(computeNodeNavigationOrder(steps)).toEqual([])
+  })
+
+  it("handles focus.primaryNodeId not in nodeIds", () => {
+    const steps: WalkthroughStep[] = [
+      {
+        id: "s1",
+        title: "Step 1",
+        nodeIds: ["a", "b"],
+        narrationMd: "Step",
+        focus: { primaryNodeId: "c" },
+      },
+    ]
+
+    const order = computeNodeNavigationOrder(steps)
+    // c from focus, then a, b from nodeIds
+    expect(order).toEqual(["c", "a", "b"])
   })
 })

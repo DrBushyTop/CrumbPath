@@ -18,6 +18,11 @@
     "onCommand:crumbpath.regenerateStep",
     "onCommand:crumbpath.publishToRepo",
     "onCommand:crumbpath.saveToRepo",
+    "onCommand:crumbpath.openTreeItem",
+    "onCommand:crumbpath.deleteTreeItem",
+    "onCommand:crumbpath.revealNodeFromTree",
+    "onCommand:crumbpath.peekStepNotesFromTree",
+    "onCommand:crumbpath.copyNodeId",
     "onCommand:crumbpath.exportMermaid",
     "onCommand:crumbpath.doctor",
     "onCommand:crumbpath.peekStepNotes",
@@ -29,7 +34,7 @@
       "activitybar": [
         {
           "id": "crumbpath",
-          "title": "OpenCode",
+          "title": "CrumbPath",
           "icon": "$(book)"
         }
       ]
@@ -68,6 +73,27 @@
         "command": "crumbpath.saveToRepo",
         "title": "CrumbPath: Save in Repository",
         "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "crumbpath.openTreeItem",
+        "title": "CrumbPath: Open Walkthrough"
+      },
+      {
+        "command": "crumbpath.deleteTreeItem",
+        "title": "CrumbPath: Delete Walkthrough",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "crumbpath.revealNodeFromTree",
+        "title": "CrumbPath: Reveal Node"
+      },
+      {
+        "command": "crumbpath.peekStepNotesFromTree",
+        "title": "CrumbPath: Peek Step Notes"
+      },
+      {
+        "command": "crumbpath.copyNodeId",
+        "title": "CrumbPath: Copy Node ID"
       },
       {
         "command": "crumbpath.exportMermaid",
@@ -125,6 +151,12 @@
           "default": true,
           "markdownDescription": "Show hover notes on highlighted walkthrough ranges with step info and command links.",
           "order": 12
+        },
+        "opencodeWalkthrough.showPhantomComments": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show phantom text as a CodeLens header above the focused walkthrough node. These annotations display the node description or step narration directly in the code view as an inline header, without requiring hover.",
+          "order": 13
         }
       }
     },
@@ -143,14 +175,59 @@
       ],
       "view/item/context": [
         {
-          "command": "crumbpath.saveToRepo",
-          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.walkthrough.draft",
+          "command": "crumbpath.openTreeItem",
+          "when": "view == crumbpath.walkthroughs && (viewItem == crumbpath.walkthrough || viewItem == crumbpath.walkthrough.draft)",
           "group": "inline@0"
         },
         {
           "command": "crumbpath.saveToRepo",
           "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.walkthrough.draft",
+          "group": "inline@0"
+        },
+        {
+          "command": "crumbpath.deleteTreeItem",
+          "when": "view == crumbpath.walkthroughs && (viewItem == crumbpath.walkthrough || viewItem == crumbpath.walkthrough.draft)",
+          "group": "inline@1"
+        },
+        {
+          "command": "crumbpath.saveToRepo",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.walkthrough.draft",
           "group": "1_save@0"
+        },
+        {
+          "command": "crumbpath.openTreeItem",
+          "when": "view == crumbpath.walkthroughs && (viewItem == crumbpath.walkthrough || viewItem == crumbpath.walkthrough.draft)",
+          "group": "1_open@0"
+        },
+        {
+          "command": "crumbpath.deleteTreeItem",
+          "when": "view == crumbpath.walkthroughs && (viewItem == crumbpath.walkthrough || viewItem == crumbpath.walkthrough.draft)",
+          "group": "9_delete@0"
+        },
+        {
+          "command": "crumbpath.openTreeItem",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.step",
+          "group": "1_open@0"
+        },
+        {
+          "command": "crumbpath.peekStepNotesFromTree",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.step",
+          "group": "2_notes@0"
+        },
+        {
+          "command": "crumbpath.revealNodeFromTree",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.node",
+          "group": "1_reveal@0"
+        },
+        {
+          "command": "crumbpath.openTreeItem",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.node",
+          "group": "2_open@0"
+        },
+        {
+          "command": "crumbpath.copyNodeId",
+          "when": "view == crumbpath.walkthroughs && viewItem == crumbpath.node",
+          "group": "9_copy@0"
         }
       ]
     }

@@ -134,7 +134,7 @@ describe("WalkthroughWebview", () => {
     expect(panel.webview.html).toContain("Next")
   })
 
-  it("panel HTML contains ASCII toggle", () => {
+  it("panel HTML is Mermaid-only (no ASCII toggle)", () => {
     const extensionUri = vscode.Uri.parse("/test/extension")
     const viewer = new WalkthroughWebview(extensionUri)
     const wt = makeWalkthrough()
@@ -142,9 +142,9 @@ describe("WalkthroughWebview", () => {
     viewer.open(wt, "test-walkthrough")
 
     const panel = viewer.panel as unknown as { webview: { html: string } }
-    expect(panel.webview.html).toContain("btn-ascii")
-    expect(panel.webview.html).toContain("ASCII")
-    expect(panel.webview.html).toContain("Flowchart")
+    // Mermaid-only: no view toggle UI
+    expect(panel.webview.html).not.toContain("btn-ascii")
+    expect(panel.webview.html).not.toContain("ascii-container")
   })
 
   it("panel HTML posts 'ready' message on load", () => {
@@ -588,6 +588,91 @@ describe("WalkthroughWebview", () => {
       )
       // Reanalysis was not provided on second open, so it should be null
       expect(msg.payload.reanalysis).toBeNull()
+    })
+  })
+
+  // ---- Split-view (default behavior) ----
+
+  describe("split-view defaults", () => {
+    it("HTML does not contain dig-in toggle (removed)", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).not.toContain("dig-in-toggle")
+      expect(panel.webview.html).not.toContain("Dig in")
+      expect(panel.webview.html).not.toContain("digInToggle")
+    })
+  })
+
+  // ---- Mermaid node highlight ----
+
+  describe("mermaid node highlight", () => {
+    it("HTML contains crumbpath-active CSS styles", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).toContain("crumbpath-active")
+    })
+
+    it("HTML contains highlightActiveNode function", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).toContain("highlightActiveNode")
+    })
+
+    it("HTML handles highlightNode message from extension", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      expect(panel.webview.html).toContain('"highlightNode"')
+    })
+
+    it("highlightNode sends a postMessage to the webview", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      // Call highlightNode
+      viewer.highlightNode("n1")
+
+      const msg = mockVscode._getLastPostedWebviewMessage() as {
+        type: string
+        nodeId: string
+      }
+      expect(msg).toBeDefined()
+      expect(msg.type).toBe("highlightNode")
+      expect(msg.nodeId).toBe("n1")
+    })
+
+    it("node click in graph calls highlightActiveNode", () => {
+      const extensionUri = vscode.Uri.parse("/test/extension")
+      const viewer = new WalkthroughWebview(extensionUri)
+      const wt = makeWalkthrough()
+
+      viewer.open(wt, "test-walkthrough")
+
+      const panel = viewer.panel as unknown as { webview: { html: string } }
+      // The inline JS should call highlightActiveNode when a node is clicked
+      expect(panel.webview.html).toContain("highlightActiveNode(nodeId)")
     })
   })
 })

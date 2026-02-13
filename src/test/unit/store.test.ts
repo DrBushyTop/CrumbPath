@@ -269,7 +269,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("saveDraft stores and listDrafts retrieves a draft", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
 
@@ -290,7 +292,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("saveDraft rejects invalid walkthrough data", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
 
     const store = new WalkthroughStore()
     store.init(createMockContext())
@@ -308,7 +312,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("saveDraft updates an existing draft", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
 
@@ -329,7 +335,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("deleteDraft removes a draft", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
 
@@ -348,7 +356,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("deleteDraft returns false for non-existent draft", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
 
     const store = new WalkthroughStore()
     store.init(createMockContext())
@@ -360,7 +370,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("getDraft returns a single draft by name", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
 
@@ -390,7 +402,9 @@ describe("WalkthroughStore – draft storage", () => {
   })
 
   it("multiple drafts can coexist", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
 
@@ -531,14 +545,18 @@ describe("WalkthroughStore – saveToRepo", () => {
   })
 
   it("throws when no workspace folder is open", async () => {
-    workspace.workspaceFolders = undefined
-
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
     const store = new WalkthroughStore()
     store.init(ctx)
 
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     await store.saveDraft("my-wt", minimalWalkthrough())
+
+    // Simulate workspace closing before the repo save attempt
+    workspace.workspaceFolders = undefined
 
     await expect(store.saveToRepo("my-wt")).rejects.toThrow("no workspace folder")
 
@@ -601,7 +619,9 @@ describe("WalkthroughStore – saveToRepo", () => {
   })
 
   it("getDraftRaw returns raw data for an existing draft", async () => {
-    workspace.workspaceFolders = undefined
+    workspace.workspaceFolders = [
+      { uri: { fsPath: "/workspace" }, name: "ws", index: 0 },
+    ] as unknown as typeof workspace.workspaceFolders
     const ws = createMockWorkspaceState()
     const ctx = createMockContext(ws)
     const store = new WalkthroughStore()

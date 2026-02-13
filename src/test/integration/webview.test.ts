@@ -116,8 +116,8 @@ suite("WalkthroughWebview Integration", () => {
     assert.ok(html.includes("Content-Security-Policy"), "HTML should have CSP")
     assert.ok(html.includes("nonce-"), "HTML should use nonce in CSP")
 
-    // Verify ASCII toggle
-    assert.ok(html.includes("btn-ascii"), "HTML should contain ASCII toggle")
+    // Mermaid-only (ASCII view removed)
+    assert.ok(!html.includes("btn-ascii"), "HTML should not contain ASCII toggle")
 
     // Verify round-trip message types in JS
     assert.ok(html.includes('"nodeClick"'), "HTML should contain nodeClick message type")

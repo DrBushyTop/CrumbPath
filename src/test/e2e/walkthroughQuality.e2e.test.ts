@@ -207,7 +207,7 @@ suite("Walkthrough Generation — E2E Quality (real opencode, repo workspace)", 
       model,
       prompt:
         "Explain how CrumbPath renders and drives the walkthrough viewer webview. " +
-        "Include how Mermaid/ASCII graphs are generated, how step navigation works, and how node/edge click messages are handled by the extension host.",
+        "Include how Mermaid graphs are generated, how step navigation works, and how node/edge click messages are handled by the extension host.",
       expectedKeyFiles: [
         "src/webview/walkthroughWebview.ts",
         "src/webview/mermaidGraph.ts",

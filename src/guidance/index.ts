@@ -7,6 +7,7 @@ export type { GuidanceState } from "./guidanceController.js"
 
 export {
   computeDecorationEntries,
+  computePhantomText,
   groupByFile,
 } from "./decorations.js"
 export type { DecorationEntry } from "./decorations.js"

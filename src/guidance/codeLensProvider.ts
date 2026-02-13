@@ -2,10 +2,11 @@
 // CodeLens Provider — shows walkthrough context on the focus node.
 //
 // Lenses on the focus target (definition preferred):
-//   - "Walkthrough: Step X/Y"
-//   - Next / Prev
-//   - Open Viewer
-//   - Show In Graph (stub)
+//   - Phantom text header: node description / step narration (inline header)
+//
+// The phantom text line replaces the old after-decoration approach.
+// It renders as a CodeLens at the top of the focused function/node block,
+// ensuring the description is always readable and never overflows the line.
 //
 // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L169
 // ---------------------------------------------------------------------------
@@ -13,6 +14,7 @@
 import * as vscode from "vscode"
 import type { GuidanceController } from "./guidanceController.js"
 import type { Range } from "../walkthrough/types.js"
+import { computePhantomText } from "./decorations.js"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -59,6 +61,15 @@ export class GuidanceCodeLensProvider implements vscode.CodeLensProvider {
         this._onDidChangeCodeLenses.fire()
       }),
     )
+
+    // Re-fire code lenses when phantom comment setting changes
+    this._disposables.push(
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("opencodeWalkthrough.showPhantomComments")) {
+          this._onDidChangeCodeLenses.fire()
+        }
+      }),
+    )
   }
 
   provideCodeLenses(
@@ -72,6 +83,9 @@ export class GuidanceCodeLensProvider implements vscode.CodeLensProvider {
     const docRelPath = normalizeToRelative(document.uri.fsPath)
     if (docRelPath !== state.focusTarget.file) return []
 
+    // Check whether phantom comments are enabled
+    const phantomEnabled = this._isPhantomEnabled()
+
     const vsRange = toVscodeRange(state.focusTarget.range)
     // Use just the first line of the range for the CodeLens position
     const lensRange = new vscode.Range(
@@ -81,43 +95,93 @@ export class GuidanceCodeLensProvider implements vscode.CodeLensProvider {
       0,
     )
 
-    const totalSteps = state.walkthrough.steps.length
-    const stepNum = state.activeStepIndex + 1
+    const activeStep = state.walkthrough.steps[state.activeStepIndex]
 
-    const lenses: vscode.CodeLens[] = [
-      // Step indicator
-      new vscode.CodeLens(lensRange, {
-        title: `$(book) Walkthrough: Step ${stepNum}/${totalSteps}`,
-        command: "",
-        tooltip: state.walkthrough.steps[state.activeStepIndex]?.title ?? "",
-      }),
-      // Next
-      new vscode.CodeLens(lensRange, {
-        title: "$(arrow-right) Next",
-        command: "crumbpath.next",
-        tooltip: "Go to next focus target",
-      }),
-      // Prev
-      new vscode.CodeLens(lensRange, {
-        title: "$(arrow-left) Prev",
-        command: "crumbpath.prev",
-        tooltip: "Go to previous focus target",
-      }),
-      // Open Viewer
-      new vscode.CodeLens(lensRange, {
-        title: "$(open-preview) Open Viewer",
-        command: "crumbpath.open",
-        tooltip: "Open walkthrough viewer",
-      }),
-      // Show In Graph (future — same command for now)
-      new vscode.CodeLens(lensRange, {
-        title: "$(type-hierarchy) Show In Graph",
-        command: "crumbpath.open",
-        tooltip: "Show this node in the graph view",
-      }),
-    ]
+    const lenses: vscode.CodeLens[] = []
+
+    function wrapCommentLines(text: string, maxWidth: number, maxLines: number): string[] {
+      const words = text.split(/\s+/).filter((w) => w.length > 0)
+      const lines: string[] = []
+      let current = ""
+
+      for (const w of words) {
+        if (current.length === 0) {
+          current = w
+          continue
+        }
+        if ((current + " " + w).length <= maxWidth) {
+          current += " " + w
+        } else {
+          lines.push(current)
+          current = w
+          if (lines.length >= maxLines) break
+        }
+      }
+      if (lines.length < maxLines && current.length > 0) {
+        lines.push(current)
+      }
+
+      if (lines.length > maxLines) {
+        return lines.slice(0, maxLines)
+      }
+
+      // If we had to stop early, add an ellipsis to the last line
+      if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
+        lines[maxLines - 1] = lines[maxLines - 1].replace(/\.*$/, "")
+        if (!lines[maxLines - 1].endsWith("...")) {
+          lines[maxLines - 1] = lines[maxLines - 1].replace(/\s+$/, "") + "..."
+        }
+      }
+
+      return lines
+    }
+
+    // -- Phantom text header (inline description at top of the block) ------
+    // Shows the node summary or step narration as a readable header line.
+    if (phantomEnabled) {
+      const focusNode = state.walkthrough.nodes.find(
+        (n) => n.id === state.focusNodeId,
+      )
+      if (focusNode) {
+        const phantomText = computePhantomText(focusNode, activeStep, true)
+        if (phantomText) {
+          const wrapped = wrapCommentLines(phantomText, 72, 4)
+          const first = wrapped[0]
+          const rest = wrapped.slice(1)
+
+          lenses.push(
+            new vscode.CodeLens(lensRange, {
+              title: `// CrumbPath: ${first}`,
+              command: "crumbpath.peekStepNotes",
+              tooltip: "CrumbPath: Node description (click to peek step notes)",
+            }),
+          )
+
+          for (const line of rest) {
+            lenses.push(
+              new vscode.CodeLens(lensRange, {
+                title: `//            ${line}`,
+                command: "crumbpath.peekStepNotes",
+                tooltip: "CrumbPath: Node description (click to peek step notes)",
+              }),
+            )
+          }
+        }
+      }
+    }
 
     return lenses
+  }
+
+  // ---- Private ----------------------------------------------------------
+
+  /**
+   * Check whether phantom inline comments are enabled.
+   * Reads the `opencodeWalkthrough.showPhantomComments` setting.
+   */
+  private _isPhantomEnabled(): boolean {
+    const config = vscode.workspace.getConfiguration("opencodeWalkthrough")
+    return config.get<boolean>("showPhantomComments", true)
   }
 
   dispose(): void {

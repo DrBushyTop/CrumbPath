@@ -378,4 +378,66 @@ describe("Navigator", () => {
       expect(result.method).toBe("symbol")
     }
   })
+
+  // -- Dig-in mode: viewColumn and preserveFocus ----------------------------
+
+  describe("split-view display options", () => {
+    it("passes viewColumn and preserveFocus to showTextDocument", async () => {
+      const node = makeNode({
+        range: {
+          start: { line: 5, character: 0 },
+          end: { line: 10, character: 0 },
+        },
+      })
+
+      _setOpenTextDocumentHandler((uri) => ({
+        uri,
+        lineCount: 100,
+        getText: () => "",
+      }))
+
+      const result = await navigateToNode(node, workspaceRoot(), undefined, {
+        viewColumn: -2 as import("vscode").ViewColumn, // ViewColumn.Beside
+        preserveFocus: true,
+      })
+
+      expect(result.status).toBe("ok")
+      if (result.status === "ok") {
+        expect(result.method).toBe("range")
+      }
+
+      const opts = _getLastShowOptions() as unknown as {
+        selection?: unknown
+        viewColumn?: number
+        preserveFocus?: boolean
+      }
+      expect(opts).toBeDefined()
+      expect(opts.viewColumn).toBe(-2)
+      expect(opts.preserveFocus).toBe(true)
+    })
+
+    it("defaults to preserveFocus=false when no display options given", async () => {
+      const node = makeNode({
+        range: {
+          start: { line: 5, character: 0 },
+          end: { line: 10, character: 0 },
+        },
+      })
+
+      _setOpenTextDocumentHandler((uri) => ({
+        uri,
+        lineCount: 100,
+        getText: () => "",
+      }))
+
+      await navigateToNode(node, workspaceRoot())
+
+      const opts = _getLastShowOptions() as unknown as {
+        preserveFocus?: boolean
+        viewColumn?: number
+      }
+      expect(opts.preserveFocus).toBe(false)
+      expect(opts.viewColumn).toBeUndefined()
+    })
+  })
 })

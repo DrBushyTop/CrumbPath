@@ -163,6 +163,7 @@ function handleSelectionChange(
     step.nodeIds,
     wt.nodes,
     (nodeId) => controller.getNodeDrift(nodeId),
+    step,
   )
 
   // Find the first entry in this file whose range contains the cursor

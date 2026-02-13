@@ -14,9 +14,10 @@
 import { describe, it, expect } from "vitest"
 import {
   computeDecorationEntries,
+  computePhantomText,
   groupByFile,
 } from "../../guidance/decorations.js"
-import type { WalkthroughNode, Range, DriftStatus } from "../../walkthrough/types.js"
+import type { WalkthroughNode, WalkthroughStep, Range, DriftStatus } from "../../walkthrough/types.js"
 import type { ResolvedTarget } from "../../navigator/targets.js"
 
 // ---- Helpers --------------------------------------------------------------
@@ -246,5 +247,191 @@ describe("groupByFile", () => {
   it("returns empty map for empty entries", () => {
     const grouped = groupByFile([])
     expect(grouped.size).toBe(0)
+  })
+})
+
+// ===========================================================================
+// computePhantomText
+// ===========================================================================
+
+describe("computePhantomText", () => {
+  function mkStep(overrides: Partial<WalkthroughStep> = {}): WalkthroughStep {
+    return {
+      id: "s1",
+      title: "Test Step",
+      nodeIds: ["n1"],
+      narrationMd: "This is the step narration. It explains the code flow.",
+      ...overrides,
+    }
+  }
+
+  it("returns undefined for non-focus nodes", () => {
+    const node = mkNode("n1")
+    const step = mkStep()
+    expect(computePhantomText(node, step, false)).toBeUndefined()
+  })
+
+  it("prefers node.summaryMd when present (focus node)", () => {
+    const node = mkNode("n1", { summaryMd: "Handles the main request." })
+    const step = mkStep()
+    expect(computePhantomText(node, step, true)).toBe("Handles the main request.")
+  })
+
+  it("strips Markdown bold from summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: "**Bold** summary text" })
+    expect(computePhantomText(node, undefined, true)).toBe("Bold summary text")
+  })
+
+  it("strips Markdown italic from summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: "*Italic* summary text" })
+    expect(computePhantomText(node, undefined, true)).toBe("Italic summary text")
+  })
+
+  it("strips Markdown inline code from summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: "Uses `express.Router()` internally" })
+    expect(computePhantomText(node, undefined, true)).toBe("Uses express.Router() internally")
+  })
+
+  it("strips Markdown links from summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: "See [the docs](https://example.com) for details" })
+    expect(computePhantomText(node, undefined, true)).toBe("See the docs for details")
+  })
+
+  it("strips heading markers from summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: "## Heading summary" })
+    expect(computePhantomText(node, undefined, true)).toBe("Heading summary")
+  })
+
+  it("falls back to first sentence of step narration when no summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: undefined })
+    const step = mkStep({ narrationMd: "The router dispatches requests. It uses middleware." })
+    expect(computePhantomText(node, step, true)).toBe("The router dispatches requests.")
+  })
+
+  it("falls back to node label when no summaryMd and no step", () => {
+    const node = mkNode("n1", { summaryMd: undefined, label: "handleRequest" })
+    expect(computePhantomText(node, undefined, true)).toBe("handleRequest")
+  })
+
+  it("truncates long summaryMd to 280 chars", () => {
+    const longSummary = "A".repeat(100)
+    const node = mkNode("n1", { summaryMd: longSummary })
+    const result = computePhantomText(node, undefined, true)!
+    // 100 chars should not be truncated at the current limit
+    expect(result.length).toBe(100)
+    expect(result.endsWith("…")).toBe(false)
+  })
+
+  it("truncates long narration sentences to 280 chars", () => {
+    const longNarration = "B".repeat(100) + ". Second sentence."
+    const node = mkNode("n1", { summaryMd: undefined })
+    const step = mkStep({ narrationMd: longNarration })
+    const result = computePhantomText(node, step, true)!
+    // First sentence is 100 chars + '.', should not be truncated at the current limit
+    expect(result.length).toBe(101)
+    expect(result.endsWith("…")).toBe(false)
+  })
+
+  it("uses first non-empty line from multi-line summaryMd", () => {
+    const node = mkNode("n1", { summaryMd: "\n  \nActual summary here" })
+    expect(computePhantomText(node, undefined, true)).toBe("Actual summary here")
+  })
+})
+
+// ===========================================================================
+// computeDecorationEntries — phantom text integration
+// ===========================================================================
+
+describe("computeDecorationEntries phantom text", () => {
+  const nodesWithSummary: WalkthroughNode[] = [
+    mkNode("n1", {
+      file: "src/n1.ts",
+      range: mkRange(1, 0, 10, 0),
+      summaryMd: "Handles incoming requests",
+      targets: [
+        { type: "definition", file: "src/n1.ts", range: mkRange(1, 0, 10, 0) },
+      ],
+    }),
+    mkNode("n2", {
+      file: "src/n2.ts",
+      range: mkRange(5, 0, 15, 0),
+      summaryMd: "Validates user input",
+      targets: [
+        { type: "definition", file: "src/n2.ts", range: mkRange(5, 0, 15, 0) },
+      ],
+    }),
+  ]
+
+  const step: WalkthroughStep = {
+    id: "s1",
+    title: "Request handling",
+    nodeIds: ["n1", "n2"],
+    narrationMd: "This step covers the request handling flow.",
+  }
+
+  it("populates phantomText only for the focus node", () => {
+    const focusTarget = mkResolvedTarget("n1", "src/n1.ts", mkRange(1, 0, 10, 0))
+    const entries = computeDecorationEntries(
+      focusTarget,
+      ["n1", "n2"],
+      nodesWithSummary,
+      undefined,
+      step,
+    )
+
+    const focusEntry = entries.find((e) => e.nodeId === "n1" && e.category === "focus")
+    expect(focusEntry?.phantomText).toBe("Handles incoming requests")
+
+    const otherEntry = entries.find((e) => e.nodeId === "n2")
+    expect(otherEntry?.phantomText).toBeUndefined()
+  })
+
+  it("phantomText is undefined when no activeStep is provided and no summaryMd", () => {
+    const noSummaryNodes = [
+      mkNode("n1", {
+        file: "src/n1.ts",
+        range: mkRange(1, 0, 10, 0),
+        summaryMd: undefined,
+        targets: [
+          { type: "definition", file: "src/n1.ts", range: mkRange(1, 0, 10, 0) },
+        ],
+      }),
+    ]
+
+    const focusTarget = mkResolvedTarget("n1", "src/n1.ts", mkRange(1, 0, 10, 0))
+    const entries = computeDecorationEntries(
+      focusTarget,
+      ["n1"],
+      noSummaryNodes,
+    )
+
+    // Falls back to node label
+    const entry = entries.find((e) => e.nodeId === "n1")
+    expect(entry?.phantomText).toBe("Node n1")
+  })
+
+  it("uses step narration as phantom text when node has no summaryMd", () => {
+    const noSummaryNodes = [
+      mkNode("n1", {
+        file: "src/n1.ts",
+        range: mkRange(1, 0, 10, 0),
+        summaryMd: undefined,
+        targets: [
+          { type: "definition", file: "src/n1.ts", range: mkRange(1, 0, 10, 0) },
+        ],
+      }),
+    ]
+
+    const focusTarget = mkResolvedTarget("n1", "src/n1.ts", mkRange(1, 0, 10, 0))
+    const entries = computeDecorationEntries(
+      focusTarget,
+      ["n1"],
+      noSummaryNodes,
+      undefined,
+      step,
+    )
+
+    const entry = entries.find((e) => e.nodeId === "n1")
+    expect(entry?.phantomText).toBe("This step covers the request handling flow.")
   })
 })

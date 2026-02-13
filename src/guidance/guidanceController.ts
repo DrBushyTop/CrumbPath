@@ -10,7 +10,7 @@
 import * as vscode from "vscode"
 import type { Walkthrough, WalkthroughStep, WalkthroughNode, DriftStatus } from "../walkthrough/types.js"
 import type { ResolvedTarget, IndexedTarget } from "../navigator/targets.js"
-import { computeAllFocusTargets, selectNodePrimaryTarget } from "../navigator/targets.js"
+import { computeAllFocusTargets, computeNodeNavigationOrder, selectNodePrimaryTarget } from "../navigator/targets.js"
 import type { DriftReport } from "../walkthrough/drift.js"
 import { logInfo, logWarn } from "../log.js"
 
@@ -62,6 +62,11 @@ export class GuidanceController implements vscode.Disposable {
   /** Cursor position within _focusTargets. */
   private _focusCursor = 0
 
+  /** Deterministic ordered list of unique nodeIds for node-level navigation. */
+  private _nodeNavOrder: string[] = []
+  /** Cursor position within _nodeNavOrder (for Next/Prev). */
+  private _nodeNavCursor = 0
+
   private _onDidChange = new vscode.EventEmitter<GuidanceState>()
   readonly onDidChange: vscode.Event<GuidanceState> = this._onDidChange.event
 
@@ -77,6 +82,16 @@ export class GuidanceController implements vscode.Disposable {
 
   get focusCursor(): number {
     return this._focusCursor
+  }
+
+  /** Ordered list of unique node IDs for node-level Next/Prev navigation. */
+  get nodeNavOrder(): ReadonlyArray<string> {
+    return this._nodeNavOrder
+  }
+
+  /** Current position within the node navigation order. */
+  get nodeNavCursor(): number {
+    return this._nodeNavCursor
   }
 
   // ---- Walkthrough lifecycle ----------------------------------------------
@@ -126,6 +141,8 @@ export class GuidanceController implements vscode.Disposable {
     }
     this._focusTargets = []
     this._focusCursor = 0
+    this._nodeNavOrder = []
+    this._nodeNavCursor = 0
     this._fire()
   }
 
@@ -178,40 +195,61 @@ export class GuidanceController implements vscode.Disposable {
     this._fire()
   }
 
-  // ---- Next / Prev --------------------------------------------------------
+  // ---- Next / Prev (node-level) --------------------------------------------
 
   /**
-   * Advance the focus cursor in the given direction.
-   * Returns the target to navigate to, or undefined if no targets exist.
+   * Advance the focus to the next/previous **node** in the navigation order.
+   *
+   * Navigation is at the node level (e.g. 1/7 → 2/7), not at the sub-target
+   * level.  The node order is derived from step ordering via
+   * `computeNodeNavigationOrder()`.  Wraps around at boundaries.
+   *
+   * Returns the resolved target for the new focus node, or undefined if no
+   * nodes exist.
    */
   advance(direction: "next" | "prev"): ResolvedTarget | undefined {
-    if (this._focusTargets.length === 0) return undefined
+    if (this._nodeNavOrder.length === 0) return undefined
+
+    const wt = this._state.walkthrough
+    if (!wt) return undefined
 
     if (direction === "next") {
-      this._focusCursor = (this._focusCursor + 1) % this._focusTargets.length
+      this._nodeNavCursor =
+        (this._nodeNavCursor + 1) % this._nodeNavOrder.length
     } else {
-      this._focusCursor =
-        (this._focusCursor - 1 + this._focusTargets.length) %
-        this._focusTargets.length
+      this._nodeNavCursor =
+        (this._nodeNavCursor - 1 + this._nodeNavOrder.length) %
+        this._nodeNavOrder.length
     }
 
-    const entry = this._focusTargets[this._focusCursor]
-    const wt = this._state.walkthrough!
+    const nodeId = this._nodeNavOrder[this._nodeNavCursor]
+    const node = wt.nodes.find((n) => n.id === nodeId)
+    const target = node ? selectNodePrimaryTarget(node) : undefined
+
+    // Determine the step this node belongs to (first step containing it)
+    const stepIdx = wt.steps.findIndex((s) => s.nodeIds.includes(nodeId))
 
     this._state = {
       ...this._state,
-      activeStepIndex: entry.stepIndex,
-      activeStepId: wt.steps[entry.stepIndex]?.id,
-      focusNodeId: entry.target.nodeId,
-      focusTarget: entry.target,
+      focusNodeId: nodeId,
+      focusTarget: target,
+      ...(stepIdx >= 0
+        ? {
+            activeStepIndex: stepIdx,
+            activeStepId: wt.steps[stepIdx].id,
+          }
+        : {}),
     }
 
+    // Sync the legacy focus cursor to this node
+    this._syncCursorToNode(nodeId)
+
     logInfo(
-      `GuidanceController: ${direction} cursor=${this._focusCursor} ` +
-        `step=${entry.stepIndex} node="${entry.target.nodeId}"`,
+      `GuidanceController: ${direction} nodeNav=${this._nodeNavCursor}/${this._nodeNavOrder.length} ` +
+        `step=${stepIdx} node="${nodeId}"`,
     )
     this._fire()
-    return entry.target
+    return target
   }
 
   // ---- Drift query --------------------------------------------------------
@@ -274,6 +312,14 @@ export class GuidanceController implements vscode.Disposable {
       this._focusCursor = stepStart
     }
 
+    // Sync node navigation cursor to the focus node
+    if (this._state.focusNodeId) {
+      const navIdx = this._nodeNavOrder.indexOf(this._state.focusNodeId)
+      if (navIdx >= 0) {
+        this._nodeNavCursor = navIdx
+      }
+    }
+
     this._fire()
   }
 
@@ -282,10 +328,14 @@ export class GuidanceController implements vscode.Disposable {
     if (!wt) {
       this._focusTargets = []
       this._focusCursor = 0
+      this._nodeNavOrder = []
+      this._nodeNavCursor = 0
       return
     }
     this._focusTargets = computeAllFocusTargets(wt.steps, wt.nodes)
     this._focusCursor = 0
+    this._nodeNavOrder = computeNodeNavigationOrder(wt.steps)
+    this._nodeNavCursor = 0
   }
 
   private _syncCursorToNode(nodeId: string): void {
@@ -294,6 +344,11 @@ export class GuidanceController implements vscode.Disposable {
     )
     if (idx >= 0) {
       this._focusCursor = idx
+    }
+
+    const navIdx = this._nodeNavOrder.indexOf(nodeId)
+    if (navIdx >= 0) {
+      this._nodeNavCursor = navIdx
     }
   }
 

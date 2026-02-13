@@ -15,6 +15,7 @@ import * as vscode from "vscode"
 import { parseWalkthroughJson, WalkthroughValidationError } from "./parseWalkthrough.js"
 import { logInfo, logWarn, logError } from "../log.js"
 import type { Walkthrough } from "./types.js"
+import { stableHash } from "./hash.js"
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -175,15 +176,51 @@ export class WalkthroughStore implements vscode.Disposable {
   // -----------------------------------------------------------------------
 
   /**
+   * Drafts are scoped to the current workspace folder (first workspace root).
+   * This prevents drafts from bleeding across unrelated workspaces.
+   */
+  private _draftScopeId(): string | undefined {
+    const root = this._workspaceRoot()
+    if (!root) return undefined
+    // Shorten for key readability; SHA-256 hex is stable.
+    return stableHash(root.uri.fsPath).slice(0, 12)
+  }
+
+  private _draftIndexKey(): string {
+    const scope = this._draftScopeId()
+    if (!scope) {
+      throw new Error(
+        "WalkthroughStore: no workspace folder open — drafts are scoped to a workspace",
+      )
+    }
+    return `${DRAFT_INDEX_KEY}.${scope}`
+  }
+
+  private _draftKey(name: string): string {
+    const scope = this._draftScopeId()
+    if (!scope) {
+      throw new Error(
+        "WalkthroughStore: no workspace folder open — drafts are scoped to a workspace",
+      )
+    }
+    return `${DRAFT_KEY_PREFIX}${scope}.${name}`
+  }
+
+  /**
    * List all draft walkthroughs stored in workspaceState.
    */
   async listDrafts(): Promise<StoredWalkthrough[]> {
     const ctx = this._requireContext()
-    const index = ctx.workspaceState.get<string[]>(DRAFT_INDEX_KEY, [])
+
+    // No workspace root => no scoped drafts
+    if (!this._workspaceRoot()) return []
+
+    const indexKey = this._draftIndexKey()
+    const index = ctx.workspaceState.get<string[]>(indexKey, [])
 
     const results: StoredWalkthrough[] = []
     for (const name of index) {
-      const key = DRAFT_KEY_PREFIX + name
+      const key = this._draftKey(name)
       const raw = ctx.workspaceState.get<unknown>(key)
       if (raw == null) {
         logWarn(`WalkthroughStore: draft "${name}" listed in index but not found in storage`)
@@ -213,18 +250,19 @@ export class WalkthroughStore implements vscode.Disposable {
    */
   async saveDraft(name: string, data: unknown): Promise<void> {
     const ctx = this._requireContext()
+    const indexKey = this._draftIndexKey()
 
     // Validate before storing
     const walkthrough = parseWalkthroughJson(data, `draft:${name}`)
 
     // Store the validated data (as plain object, not the typed result)
-    const key = DRAFT_KEY_PREFIX + name
+    const key = this._draftKey(name)
     await ctx.workspaceState.update(key, data)
 
     // Update the index
-    const index = ctx.workspaceState.get<string[]>(DRAFT_INDEX_KEY, [])
+    const index = ctx.workspaceState.get<string[]>(indexKey, [])
     if (!index.includes(name)) {
-      await ctx.workspaceState.update(DRAFT_INDEX_KEY, [...index, name])
+      await ctx.workspaceState.update(indexKey, [...index, name])
     }
 
     logInfo(`WalkthroughStore: saved draft "${name}" (v${walkthrough.version})`)
@@ -239,16 +277,21 @@ export class WalkthroughStore implements vscode.Disposable {
   async deleteDraft(name: string): Promise<boolean> {
     const ctx = this._requireContext()
 
-    const index = ctx.workspaceState.get<string[]>(DRAFT_INDEX_KEY, [])
+    // No workspace root => nothing to delete (scoped drafts)
+    if (!this._workspaceRoot()) return false
+
+    const indexKey = this._draftIndexKey()
+
+    const index = ctx.workspaceState.get<string[]>(indexKey, [])
     if (!index.includes(name)) {
       logWarn(`WalkthroughStore: draft "${name}" not found — nothing to delete`)
       return false
     }
 
-    const key = DRAFT_KEY_PREFIX + name
+    const key = this._draftKey(name)
     await ctx.workspaceState.update(key, undefined) // delete from storage
     await ctx.workspaceState.update(
-      DRAFT_INDEX_KEY,
+      indexKey,
       index.filter((n) => n !== name),
     )
 
@@ -263,7 +306,10 @@ export class WalkthroughStore implements vscode.Disposable {
    */
   async getDraft(name: string): Promise<StoredWalkthrough | undefined> {
     const ctx = this._requireContext()
-    const key = DRAFT_KEY_PREFIX + name
+
+    if (!this._workspaceRoot()) return undefined
+
+    const key = this._draftKey(name)
     const raw = ctx.workspaceState.get<unknown>(key)
     if (raw == null) return undefined
 
@@ -283,8 +329,43 @@ export class WalkthroughStore implements vscode.Disposable {
    */
   getDraftRaw(name: string): unknown | undefined {
     const ctx = this._requireContext()
-    const key = DRAFT_KEY_PREFIX + name
+
+    if (!this._workspaceRoot()) return undefined
+
+    const key = this._draftKey(name)
     return ctx.workspaceState.get<unknown>(key) ?? undefined
+  }
+
+  // -----------------------------------------------------------------------
+  // Public API – repo deletion
+  // -----------------------------------------------------------------------
+
+  /**
+   * Delete a repo-backed walkthrough by name.
+   * Removes `.crumbpath/<name>.json` and best-effort `.crumbpath/<name>.md`.
+   */
+  async deleteRepoWalkthrough(name: string): Promise<void> {
+    const root = this._workspaceRoot()
+    if (!root) {
+      throw new Error(
+        "WalkthroughStore: no workspace folder open — cannot delete repo walkthrough",
+      )
+    }
+
+    const crumbpathUri = vscode.Uri.joinPath(root.uri, CRUMBPATH_DIR)
+    const jsonUri = vscode.Uri.joinPath(crumbpathUri, `${name}.json`)
+    const mdUri = vscode.Uri.joinPath(crumbpathUri, `${name}.md`)
+
+    await vscode.workspace.fs.delete(jsonUri)
+    // Best-effort cleanup of the markdown sibling
+    try {
+      await vscode.workspace.fs.delete(mdUri)
+    } catch {
+      // ignore
+    }
+
+    this._onDidChange.fire()
+    logInfo(`WalkthroughStore: deleted repo walkthrough "${name}"`)
   }
 
   // -----------------------------------------------------------------------

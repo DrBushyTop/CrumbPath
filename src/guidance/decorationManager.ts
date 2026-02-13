@@ -8,6 +8,10 @@
 //   - Moved/drift: outline style with non-color cue (border)
 //   - Focus pulse: brief additional decoration on focus change
 //
+// Phantom text (node descriptions) are rendered via CodeLens instead of
+// inline after-decorations, to avoid line overflow issues.
+// See codeLensProvider.ts for the phantom text header implementation.
+//
 // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L142
 //       docs/walkthrough-extension/editor-guidance-ux.md#L178
 // ---------------------------------------------------------------------------
@@ -38,30 +42,21 @@ function toVscodeRange(range: Range): vscode.Range {
 
 function createFocusDecorationType(): vscode.TextEditorDecorationType {
   return vscode.window.createTextEditorDecorationType({
-    backgroundColor: new vscode.ThemeColor(
-      "editor.focusedStackFrameHighlightBackground",
-    ),
+    // Keep highlight subtle: a single left gutter bar.
     isWholeLine: true,
-    overviewRulerColor: new vscode.ThemeColor("editorOverviewRuler.findMatchForeground"),
-    overviewRulerLane: vscode.OverviewRulerLane.Center,
-    gutterIconPath: undefined, // We use a gutter icon via the "crumbpath-focus" id
-    // Non-color cue: border on the left side
     borderWidth: "0 0 0 3px",
     borderStyle: "solid",
-    borderColor: new vscode.ThemeColor("editorBracketHighlight.foreground1"),
+    borderColor: new vscode.ThemeColor("editorWarning.foreground"),
   })
 }
 
 function createStepNodeDecorationType(): vscode.TextEditorDecorationType {
   return vscode.window.createTextEditorDecorationType({
-    backgroundColor: new vscode.ThemeColor(
-      "editor.snippetTabstopHighlightBackground",
-    ),
+    // Even more subtle than focus: a thin, neutral left bar.
     isWholeLine: true,
-    // Non-color cue: thin left border
-    borderWidth: "0 0 0 2px",
+    borderWidth: "0 0 0 1px",
     borderStyle: "solid",
-    borderColor: new vscode.ThemeColor("editorBracketHighlight.foreground2"),
+    borderColor: new vscode.ThemeColor("editorLineNumber.foreground"),
   })
 }
 
@@ -73,8 +68,6 @@ function createMovedDecorationType(): vscode.TextEditorDecorationType {
     borderStyle: "dashed",
     borderColor: new vscode.ThemeColor("editorWarning.foreground"),
     isWholeLine: true,
-    overviewRulerColor: new vscode.ThemeColor("editorOverviewRuler.warningForeground"),
-    overviewRulerLane: vscode.OverviewRulerLane.Right,
   })
 }
 
@@ -114,9 +107,15 @@ export class DecorationManager implements vscode.Disposable {
       controller.onDidChange((state) => this._onStateChange(state)),
     )
 
-    // Listen for editor changes to re-apply decorations
+    // Listen for editor changes to re-apply decorations.
+    // onDidChangeActiveTextEditor fires when the user switches tabs.
+    // onDidChangeVisibleTextEditors fires when editors are added/removed
+    // (e.g. a file opened with preserveFocus in a split pane).
     this._disposables.push(
       vscode.window.onDidChangeActiveTextEditor(() => this._applyCurrentDecorations()),
+    )
+    this._disposables.push(
+      vscode.window.onDidChangeVisibleTextEditors(() => this._applyCurrentDecorations()),
     )
   }
 
@@ -156,6 +155,7 @@ export class DecorationManager implements vscode.Disposable {
       step.nodeIds,
       wt.nodes,
       (nodeId) => this._controller.getNodeDrift(nodeId),
+      step,
     )
 
     this._applyCurrentDecorations()
@@ -170,46 +170,58 @@ export class DecorationManager implements vscode.Disposable {
     }
   }
 
+  /**
+   * Apply decorations to all visible text editors, not just the active one.
+   *
+   * This is critical for the "preserveFocus" scenario: when the user clicks
+   * a node link in the webview, the file opens with `preserveFocus: true`
+   * so focus stays in the webview panel.  The opened editor is *visible*
+   * but not *active*, so limiting decorations to `activeTextEditor` would
+   * miss it entirely.  Iterating `visibleTextEditors` covers both cases.
+   */
   private _applyCurrentDecorations(): void {
-    const editor = vscode.window.activeTextEditor
-    if (!editor) return
+    const editors = vscode.window.visibleTextEditors
+    if (editors.length === 0) return
 
-    const editorFile = this._normalizeEditorPath(editor)
     const byFile = groupByFile(this._currentEntries)
-    const fileEntries = byFile.get(editorFile) ?? []
 
-    const focusRanges: vscode.Range[] = []
-    const stepNodeRanges: vscode.Range[] = []
-    const movedRanges: vscode.Range[] = []
+    for (const editor of editors) {
+      const editorFile = this._normalizeEditorPath(editor)
+      const fileEntries = byFile.get(editorFile) ?? []
 
-    for (const entry of fileEntries) {
-      const vsRange = toVscodeRange(entry.range)
-      switch (entry.category) {
-        case "focus":
-          focusRanges.push(vsRange)
-          break
-        case "step-node":
-          stepNodeRanges.push(vsRange)
-          break
-        case "moved":
-          movedRanges.push(vsRange)
-          break
+      const focusRanges: vscode.Range[] = []
+      const stepNodeRanges: vscode.Range[] = []
+      const movedRanges: vscode.Range[] = []
+
+      for (const entry of fileEntries) {
+        const vsRange = toVscodeRange(entry.range)
+        switch (entry.category) {
+          case "focus":
+            focusRanges.push(vsRange)
+            break
+          case "step-node":
+            stepNodeRanges.push(vsRange)
+            break
+          case "moved":
+            movedRanges.push(vsRange)
+            break
+        }
       }
-    }
 
-    editor.setDecorations(this._focusDeco, focusRanges)
-    editor.setDecorations(this._stepNodeDeco, stepNodeRanges)
-    editor.setDecorations(this._movedDeco, movedRanges)
+      editor.setDecorations(this._focusDeco, focusRanges)
+      editor.setDecorations(this._stepNodeDeco, stepNodeRanges)
+      editor.setDecorations(this._movedDeco, movedRanges)
+    }
   }
 
   private _clearAll(): void {
     this._currentEntries = []
-    const editor = vscode.window.activeTextEditor
-    if (!editor) return
-    editor.setDecorations(this._focusDeco, [])
-    editor.setDecorations(this._stepNodeDeco, [])
-    editor.setDecorations(this._movedDeco, [])
-    editor.setDecorations(this._pulseDeco, [])
+    for (const editor of vscode.window.visibleTextEditors) {
+      editor.setDecorations(this._focusDeco, [])
+      editor.setDecorations(this._stepNodeDeco, [])
+      editor.setDecorations(this._movedDeco, [])
+      editor.setDecorations(this._pulseDeco, [])
+    }
   }
 
   private _firePulse(state: GuidanceState): void {
@@ -224,21 +236,21 @@ export class DecorationManager implements vscode.Disposable {
 
     if (!state.focusTarget) return
 
-    const editor = vscode.window.activeTextEditor
-    if (!editor) return
-
-    const editorFile = this._normalizeEditorPath(editor)
-    if (editorFile !== state.focusTarget.file) return
-
     const vsRange = toVscodeRange(state.focusTarget.range)
 
+    // Find the visible editor showing the focus target file
+    const targetEditor = vscode.window.visibleTextEditors.find(
+      (e) => this._normalizeEditorPath(e) === state.focusTarget!.file,
+    )
+    if (!targetEditor) return
+
     // Apply pulse
-    editor.setDecorations(this._pulseDeco, [vsRange])
+    targetEditor.setDecorations(this._pulseDeco, [vsRange])
 
     // Clear after 300ms
     if (this._pulseTimer) clearTimeout(this._pulseTimer)
     this._pulseTimer = setTimeout(() => {
-      editor.setDecorations(this._pulseDeco, [])
+      targetEditor.setDecorations(this._pulseDeco, [])
       this._pulseTimer = undefined
     }, 300)
 

@@ -5,7 +5,7 @@
 // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L142
 // ---------------------------------------------------------------------------
 
-import type { Range, WalkthroughNode, DriftStatus } from "../walkthrough/types.js"
+import type { Range, WalkthroughNode, WalkthroughStep, DriftStatus } from "../walkthrough/types.js"
 import type { ResolvedTarget } from "../navigator/targets.js"
 
 // ---------------------------------------------------------------------------
@@ -24,6 +24,8 @@ export interface DecorationEntry {
   nodeId: string
   /** Optional hover text (node label). */
   label?: string
+  /** Phantom inline comment text to show after the last line of the range. */
+  phantomText?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -40,12 +42,14 @@ export interface DecorationEntry {
  * @param stepNodeIds    - Node IDs in the active step.
  * @param nodes          - All nodes in the walkthrough.
  * @param getDrift       - Function to query drift status for a node.
+ * @param activeStep     - The active step (used for phantom text derivation).
  */
 export function computeDecorationEntries(
   focusTarget: ResolvedTarget | undefined,
   stepNodeIds: string[],
   nodes: WalkthroughNode[],
   getDrift?: (nodeId: string) => DriftStatus | undefined,
+  activeStep?: WalkthroughStep,
 ): DecorationEntry[] {
   const entries: DecorationEntry[] = []
   const focusNodeId = focusTarget?.nodeId
@@ -77,12 +81,14 @@ export function computeDecorationEntries(
       category = "step-node"
     }
 
+    const isFocus = nodeId === focusNodeId
     entries.push({
       range: resolvedRange,
       file: resolvedFile,
       category,
       nodeId,
       label: node.label,
+      phantomText: computePhantomText(node, activeStep, isFocus),
     })
   }
 
@@ -96,12 +102,16 @@ export function computeDecorationEntries(
         e.range.start.line === focusTarget.range.start.line,
     )
     if (!hasFocusAtTarget) {
+      const focusNode = nodes.find((n) => n.id === focusTarget.nodeId)
       entries.push({
         range: focusTarget.range,
         file: focusTarget.file,
         category: "focus",
         nodeId: focusTarget.nodeId,
-        label: nodes.find((n) => n.id === focusTarget.nodeId)?.label,
+        label: focusNode?.label,
+        phantomText: focusNode
+          ? computePhantomText(focusNode, activeStep, true)
+          : undefined,
       })
     }
   }
@@ -145,4 +155,96 @@ function resolveNodeRange(node: WalkthroughNode): Range | undefined {
     return node.targets[0].range
   }
   return node.range
+}
+
+// ---------------------------------------------------------------------------
+// Phantom text computation — pure functions
+// ---------------------------------------------------------------------------
+
+/**
+ * Maximum length for phantom text before truncation.
+ *
+ * The editor surface renders this via multiple short CodeLens lines, so we can
+ * keep more context without relying on line wrapping.
+ */
+const PHANTOM_MAX_LENGTH = 280
+
+/**
+ * Derive a short phantom inline comment for a decoration entry.
+ *
+ * Priority:
+ *   1. node.summaryMd (first line, stripped of markdown bold/italic)
+ *   2. Active step narrationMd (first sentence, up to PHANTOM_MAX_LENGTH chars)
+ *   3. Node label as fallback
+ *
+ * Only the focus node gets phantom text to avoid clutter.
+ *
+ * @param node          - The walkthrough node.
+ * @param activeStep    - The currently active step (for narration context).
+ * @param isFocusNode   - Whether this is the currently focused node.
+ */
+export function computePhantomText(
+  node: WalkthroughNode,
+  activeStep: WalkthroughStep | undefined,
+  isFocusNode: boolean,
+): string | undefined {
+  // Only show phantom text for the focus node to avoid clutter
+  if (!isFocusNode) return undefined
+
+  // Priority 1: node.summaryMd (first meaningful line, markdown stripped)
+  if (node.summaryMd) {
+    const cleaned = stripBasicMarkdown(node.summaryMd)
+    if (cleaned.length > 0) {
+      return truncate(cleaned, PHANTOM_MAX_LENGTH)
+    }
+  }
+
+  // Priority 2: extract first sentence from step narration
+  if (activeStep?.narrationMd) {
+    const sentence = extractFirstSentence(activeStep.narrationMd)
+    if (sentence.length > 0) {
+      return truncate(sentence, PHANTOM_MAX_LENGTH)
+    }
+  }
+
+  // Priority 3: node label as fallback
+  if (node.label) {
+    return truncate(node.label, PHANTOM_MAX_LENGTH)
+  }
+
+  return undefined
+}
+
+/**
+ * Strip basic Markdown formatting (bold, italic, inline code, links)
+ * and return the first non-empty line.
+ */
+function stripBasicMarkdown(md: string): string {
+  const firstLine = md.split("\n").map((l) => l.trim()).find((l) => l.length > 0) ?? ""
+  return firstLine
+    .replace(/\*\*(.+?)\*\*/g, "$1")      // bold
+    .replace(/__(.+?)__/g, "$1")           // bold alt
+    .replace(/\*(.+?)\*/g, "$1")           // italic
+    .replace(/_(.+?)_/g, "$1")             // italic alt
+    .replace(/`(.+?)`/g, "$1")             // inline code
+    .replace(/\[(.+?)\]\(.*?\)/g, "$1")    // links
+    .replace(/^#+\s*/, "")                 // heading markers
+    .trim()
+}
+
+/**
+ * Extract the first sentence from a Markdown string.
+ * Splits on `.` followed by a space, newline, or end-of-string.
+ */
+function extractFirstSentence(md: string): string {
+  const stripped = stripBasicMarkdown(md)
+  // Match up to the first sentence-ending punctuation followed by a boundary
+  const match = stripped.match(/^(.+?[.!?])(?:\s|$)/)
+  return match ? match[1].trim() : stripped
+}
+
+/** Truncate a string to maxLen, appending "…" if truncated. */
+function truncate(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text
+  return text.slice(0, maxLen - 1) + "…"
 }

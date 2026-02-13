@@ -377,29 +377,16 @@ suite("Guided UX Integration", () => {
       doc.uri,
     )
 
-    // Look for our walkthrough lenses (should have Step X/Y, Next, Prev, Open Viewer)
-    const walkthroughLenses = lenses?.filter((l) =>
-      l.command?.title?.includes("Walkthrough") ||
-      l.command?.title?.includes("Next") ||
-      l.command?.title?.includes("Prev") ||
-      l.command?.title?.includes("Open Viewer"),
+    // Look for our CrumbPath phantom header lens (comment-style)
+    const crumbpathLens = lenses?.find((l) =>
+      (l.command?.title ?? "").includes("// CrumbPath:"),
     )
 
     assert.ok(
-      walkthroughLenses && walkthroughLenses.length >= 3,
-      `Expected at least 3 walkthrough CodeLens (Step, Next, Prev), ` +
-        `got ${walkthroughLenses?.length ?? 0}. ` +
+      crumbpathLens,
+      `Expected a CodeLens with "// CrumbPath:" in its title. ` +
         `Total lenses: ${lenses?.length ?? 0}. ` +
         `Lens titles: ${lenses?.map((l) => l.command?.title ?? "(unresolved)").join(", ") ?? "none"}`,
-    )
-
-    // Verify the Step indicator lens mentions the step count
-    const stepLens = walkthroughLenses?.find((l) =>
-      l.command?.title?.includes("Step 1/2"),
-    )
-    assert.ok(
-      stepLens,
-      `Expected a CodeLens with "Step 1/2" in its title`,
     )
   })
 

@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // WalkthroughWebview – opens a VS Code WebviewPanel to render a walkthrough
-// with Mermaid flowchart, stepper navigation, and ASCII fallback toggle.
+// with Mermaid flowchart and stepper navigation.
 //
 // Spec: docs/walkthrough-extension/extension-architecture.md#L13
 //       docs/walkthrough-extension/v1-scope.md#L10-L11
@@ -19,7 +19,7 @@ import type { Walkthrough, WalkthroughStep } from "../walkthrough/types.js"
 import type { DriftReport } from "../walkthrough/drift.js"
 import type { ReanalysisSignal } from "../walkthrough/reanalysis.js"
 import type { FallbackDetection } from "../walkthrough/fallback.js"
-import { generateMermaidFlowchart, generateAsciiGraph } from "./mermaidGraph.js"
+import { generateMermaidFlowchart } from "./mermaidGraph.js"
 import { renderMarkdown } from "./renderMarkdown.js"
 import { logInfo } from "../log.js"
 
@@ -31,12 +31,12 @@ export type WebviewToExtMessage =
   | { type: "nodeClick"; nodeId: string }
   | { type: "edgeClick"; from: string; to: string; edgeIndex: number }
   | { type: "stepChange"; direction: "next" | "prev" }
-  | { type: "toggleAscii" }
 
 /** Messages sent FROM the extension host TO the webview. */
 export type ExtToWebviewMessage =
   | { type: "init"; payload: InitPayload }
   | { type: "updateStep"; payload: StepPayload }
+  | { type: "highlightNode"; nodeId: string }
 
 /** Serialised edge info sent to the webview for click handling. */
 export interface EdgePayload {
@@ -68,7 +68,6 @@ export interface FallbackPayload {
 export interface InitPayload {
   walkthroughName: string
   mermaidSyntax: string
-  asciiGraph: string
   steps: StepPayload[]
   edges: EdgePayload[]
   currentStepIndex: number
@@ -158,16 +157,17 @@ export class WalkthroughWebview implements vscode.Disposable {
     this._fallback = fallback
 
     if (this._panel) {
-      // Re-use existing panel
-      this._panel.reveal(vscode.ViewColumn.Beside)
+      // Re-use existing panel in the main editor column
+      this._panel.reveal(vscode.ViewColumn.One)
       this._sendInit()
+      this._hideSidebar()
       return
     }
 
     this._panel = vscode.window.createWebviewPanel(
       "crumbpath.walkthrough",
       `Walkthrough: ${name}`,
-      vscode.ViewColumn.Beside,
+      vscode.ViewColumn.One,
       {
         enableScripts: true,
         retainContextWhenHidden: true,
@@ -198,6 +198,9 @@ export class WalkthroughWebview implements vscode.Disposable {
     )
 
     logInfo(`WalkthroughWebview: opened panel for "${name}"`)
+
+    // Hide sidebar to give the viewer full width
+    this._hideSidebar()
   }
 
   dispose(): void {
@@ -208,6 +211,31 @@ export class WalkthroughWebview implements vscode.Disposable {
     }
     this._disposables = []
     this._onDidReceiveMessage.dispose()
+  }
+
+  /**
+   * Send a highlight-node message to the webview so the Mermaid diagram
+   * visually marks the given node as active.
+   */
+  highlightNode(nodeId: string): void {
+    if (!this._panel) return
+    void this._panel.webview.postMessage({
+      type: "highlightNode",
+      nodeId,
+    } satisfies ExtToWebviewMessage)
+  }
+
+  // ---- Private: sidebar management -----------------------------------------
+
+  /**
+   * Hide the sidebar to maximise viewer space. Uses a reversible VS Code
+   * command — the user can re-open the sidebar at any time with the
+   * Activity Bar or Ctrl/Cmd+B. We close unconditionally because there is
+   * no reliable API to detect current sidebar visibility, and
+   * `closeSidebar` is a no-op when the sidebar is already hidden.
+   */
+  private _hideSidebar(): void {
+    void vscode.commands.executeCommand("workbench.action.closeSidebar")
   }
 
   // ---- Private: message handling ------------------------------------------
@@ -222,10 +250,6 @@ export class WalkthroughWebview implements vscode.Disposable {
         break
       case "stepChange":
         this._handleStepChange(msg.direction)
-        break
-      case "toggleAscii":
-        // Toggle is handled entirely in the webview JS; no host action needed
-        logInfo("WalkthroughWebview: ASCII toggle")
         break
       case "nodeClick":
         logInfo(`WalkthroughWebview: nodeClick — ${msg.nodeId}`)
@@ -293,10 +317,6 @@ export class WalkthroughWebview implements vscode.Disposable {
     const payload: InitPayload = {
       walkthroughName: this._walkthroughName,
       mermaidSyntax: generateMermaidFlowchart(
-        this._walkthrough.nodes,
-        this._walkthrough.edges,
-      ),
-      asciiGraph: generateAsciiGraph(
         this._walkthrough.nodes,
         this._walkthrough.edges,
       ),
@@ -403,30 +423,6 @@ export class WalkthroughWebview implements vscode.Disposable {
       font-weight: 500;
     }
 
-    /* ---- View Toggle ---- */
-    .view-toggle {
-      display: flex;
-      gap: 4px;
-      margin-bottom: 16px;
-    }
-    .view-toggle button {
-      background: transparent;
-      color: var(--fg);
-      border: 1px solid var(--border);
-      padding: 4px 12px;
-      cursor: pointer;
-      font-size: 0.85em;
-      border-radius: 3px;
-    }
-    .view-toggle button.active {
-      background: var(--btn-bg);
-      color: var(--btn-fg);
-      border-color: var(--btn-bg);
-    }
-    .view-toggle button:hover:not(.active) {
-      border-color: var(--accent);
-    }
-
     /* ---- Graph area ---- */
     #mermaid-container {
       border: 1px solid var(--border);
@@ -440,19 +436,6 @@ export class WalkthroughWebview implements vscode.Disposable {
       max-width: 100%;
       height: auto;
     }
-    #ascii-container {
-      display: none;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-      padding: 16px;
-      margin-bottom: 20px;
-      font-family: var(--vscode-editor-font-family, monospace);
-      font-size: var(--vscode-editor-font-size, 13px);
-      white-space: pre;
-      overflow-x: auto;
-      line-height: 1.4;
-    }
-
     /* ---- Stepper ---- */
     .stepper {
       border: 1px solid var(--border);
@@ -469,6 +452,12 @@ export class WalkthroughWebview implements vscode.Disposable {
       font-size: 1.1em;
       font-weight: 600;
     }
+    .stepper-header-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
     .stepper-badge {
       background: var(--badge-bg);
       color: var(--badge-fg);
@@ -476,6 +465,29 @@ export class WalkthroughWebview implements vscode.Disposable {
       border-radius: 10px;
       font-size: 0.8em;
       font-weight: 500;
+    }
+
+    .stepper-header-nav {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .stepper-header-nav button {
+      background: transparent;
+      color: var(--fg);
+      border: 1px solid var(--border);
+      padding: 4px 10px;
+      cursor: pointer;
+      border-radius: 999px;
+      font-size: 0.85em;
+      line-height: 1;
+    }
+    .stepper-header-nav button:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+    .stepper-header-nav button:disabled {
+      opacity: 0.4;
+      cursor: default;
     }
     .stepper-narration {
       margin-bottom: 16px;
@@ -512,27 +524,7 @@ export class WalkthroughWebview implements vscode.Disposable {
       opacity: 0.8;
     }
 
-    .stepper-nav {
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
-    .stepper-nav button {
-      background: var(--btn-bg);
-      color: var(--btn-fg);
-      border: none;
-      padding: 6px 16px;
-      cursor: pointer;
-      border-radius: 3px;
-      font-size: 0.9em;
-    }
-    .stepper-nav button:hover {
-      background: var(--btn-hover);
-    }
-    .stepper-nav button:disabled {
-      opacity: 0.4;
-      cursor: default;
-    }
+    /* bottom nav removed (buttons live in header) */
 
     /* ---- Drift badges ---- */
     .drift-badge {
@@ -613,6 +605,20 @@ export class WalkthroughWebview implements vscode.Disposable {
       font-size: 0.85em;
       opacity: 0.85;
     }
+
+    /* ---- Active node highlight in Mermaid SVG ---- */
+    #mermaid-container svg g.node.crumbpath-active > rect,
+    #mermaid-container svg g.node.crumbpath-active > polygon,
+    #mermaid-container svg g.node.crumbpath-active > circle,
+    #mermaid-container svg g.node.crumbpath-active > ellipse,
+    #mermaid-container svg g.node.crumbpath-active > path {
+      stroke: var(--vscode-focusBorder, #007fd4) !important;
+      stroke-width: 2.5px !important;
+      filter: drop-shadow(0 0 6px color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 50%, transparent));
+    }
+    #mermaid-container svg g.node.crumbpath-active .nodeLabel {
+      font-weight: 700 !important;
+    }
   </style>
 </head>
 <body>
@@ -630,27 +636,23 @@ export class WalkthroughWebview implements vscode.Disposable {
     <div class="heuristic-details" id="heuristic-details"></div>
   </div>
 
-  <div class="view-toggle">
-    <button id="btn-mermaid" class="active">Flowchart</button>
-    <button id="btn-ascii">ASCII</button>
-  </div>
-
   <div id="mermaid-container">
     <div id="mermaid-graph"></div>
   </div>
-  <div id="ascii-container"></div>
 
   <div class="stepper">
     <div class="stepper-header">
       <span class="stepper-title" id="step-title">—</span>
-      <span class="stepper-badge" id="step-badge">0 / 0</span>
+      <div class="stepper-header-right">
+        <span class="stepper-badge" id="step-badge">0 / 0</span>
+        <div class="stepper-header-nav">
+          <button id="btn-prev" disabled title="Previous">←</button>
+          <button id="btn-next" disabled title="Next">→</button>
+        </div>
+      </div>
     </div>
     <div class="stepper-narration" id="step-narration"></div>
     <div class="stepper-nodes" id="step-nodes"></div>
-    <div class="stepper-nav">
-      <button id="btn-prev" disabled>← Prev</button>
-      <button id="btn-next" disabled>Next →</button>
-    </div>
   </div>
 
   <script nonce="${nonce}" src="${mermaidUri}"></script>
@@ -658,21 +660,18 @@ export class WalkthroughWebview implements vscode.Disposable {
     // ---- State ----
     const vscode = acquireVsCodeApi();
     let state = { steps: [], edges: [], currentStepIndex: 0, nodeDrift: {}, reanalysis: null, fallback: null };
-    let showAscii = false;
+    // Mermaid-only view (ASCII removed)
 
     // ---- Elements ----
     const elTitle        = document.getElementById("title");
     const elMermaid      = document.getElementById("mermaid-container");
     const elMermaidGraph = document.getElementById("mermaid-graph");
-    const elAscii        = document.getElementById("ascii-container");
     const elStepTitle    = document.getElementById("step-title");
     const elStepBadge    = document.getElementById("step-badge");
     const elStepNarr     = document.getElementById("step-narration");
     const elStepNodes    = document.getElementById("step-nodes");
     const elBtnPrev      = document.getElementById("btn-prev");
     const elBtnNext      = document.getElementById("btn-next");
-    const elBtnMermaid   = document.getElementById("btn-mermaid");
-    const elBtnAscii     = document.getElementById("btn-ascii");
     const elBanner       = document.getElementById("reanalysis-banner");
     const elTriggers     = document.getElementById("reanalysis-triggers");
     const elHeuristicBanner  = document.getElementById("heuristic-banner");
@@ -693,6 +692,8 @@ export class WalkthroughWebview implements vscode.Disposable {
         await handleInit(msg.payload);
       } else if (msg.type === "updateStep") {
         handleUpdateStep(msg.payload);
+      } else if (msg.type === "highlightNode") {
+        highlightActiveNode(msg.nodeId);
       }
     });
 
@@ -756,9 +757,6 @@ export class WalkthroughWebview implements vscode.Disposable {
         elMermaidGraph.textContent = "Failed to render graph: " + err.message;
       }
 
-      // Store ASCII
-      elAscii.textContent = payload.asciiGraph;
-
       // Show current step
       if (state.steps.length > 0) {
         displayStep(state.steps[state.currentStepIndex]);
@@ -817,23 +815,30 @@ export class WalkthroughWebview implements vscode.Disposable {
       vscode.postMessage({ type: "stepChange", direction: "next" });
     });
 
-    // ASCII toggle
-    elBtnAscii.addEventListener("click", () => {
-      showAscii = true;
-      elMermaid.style.display = "none";
-      elAscii.style.display = "block";
-      elBtnAscii.classList.add("active");
-      elBtnMermaid.classList.remove("active");
-      vscode.postMessage({ type: "toggleAscii" });
-    });
+    // Mermaid-only view (no toggle)
 
-    elBtnMermaid.addEventListener("click", () => {
-      showAscii = false;
-      elMermaid.style.display = "block";
-      elAscii.style.display = "none";
-      elBtnMermaid.classList.add("active");
-      elBtnAscii.classList.remove("active");
-    });
+    // ---- Mermaid node highlight ----
+    // Adds/removes the "crumbpath-active" CSS class on SVG node groups.
+    function highlightActiveNode(nodeId) {
+      const svgEl = elMermaidGraph.querySelector("svg");
+      if (!svgEl) return;
+
+      // Remove previous highlight
+      svgEl.querySelectorAll("g.node.crumbpath-active").forEach((el) => {
+        el.classList.remove("crumbpath-active");
+      });
+
+      if (!nodeId) return;
+
+      // Find the matching node group by stripping Mermaid's id decoration
+      svgEl.querySelectorAll("g.node").forEach((el) => {
+        const rawId = el.id || "";
+        const cleanId = rawId.replace(/^flowchart-/, "").replace(/-\\d+$/, "");
+        if (cleanId === nodeId) {
+          el.classList.add("crumbpath-active");
+        }
+      });
+    }
 
     // ---- Graph click handlers ----
     // Attach click handlers to Mermaid SVG nodes and edges after rendering.
@@ -852,6 +857,7 @@ export class WalkthroughWebview implements vscode.Disposable {
           // Strip any "flowchart-" prefix and "-N" suffix Mermaid may add
           const nodeId = rawId.replace(/^flowchart-/, "").replace(/-\\d+$/, "");
           if (nodeId) {
+            highlightActiveNode(nodeId);
             vscode.postMessage({ type: "nodeClick", nodeId: nodeId });
           }
         });
