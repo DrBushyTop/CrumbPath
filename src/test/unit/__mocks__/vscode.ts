@@ -513,6 +513,44 @@ class MockThemeColor {
 }
 const ThemeColor = MockThemeColor
 
+// ---------------------------------------------------------------------------
+// Comments API (minimal stubs)
+// ---------------------------------------------------------------------------
+
+const CommentThreadCollapsibleState = {
+  Collapsed: 0,
+  Expanded: 1,
+}
+
+const CommentMode = {
+  Preview: 0,
+  Editing: 1,
+}
+
+function createCommentController(_id: string, _label: string) {
+  const controller = {
+    options: undefined as unknown,
+    createCommentThread(uri: any, range: any, _comments: any[]) {
+      const thread = {
+        uri,
+        range,
+        label: "",
+        canReply: false,
+        collapsibleState: CommentThreadCollapsibleState.Collapsed,
+        comments: [] as any[],
+        dispose() {},
+      }
+      return thread
+    },
+    dispose() {},
+  }
+  return controller
+}
+
+const comments = {
+  createCommentController,
+}
+
 /** Mock MarkdownString */
 class MockMarkdownString {
   value: string

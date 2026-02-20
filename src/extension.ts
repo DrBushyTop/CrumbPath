@@ -23,7 +23,7 @@ import {
   GuidanceController,
   DecorationManager,
   registerHoverProvider,
-  registerCodeLensProvider,
+  InlineNotesManager,
   registerCursorFollower,
   registerPeekStepNotes,
 } from "./guidance/index.js"
@@ -52,6 +52,9 @@ let guidanceController: GuidanceController | undefined
 
 /** Singleton decoration manager. */
 let decorationManager: DecorationManager | undefined
+
+/** Singleton inline notes manager. */
+let inlineNotesManager: InlineNotesManager | undefined
 
 /**
  * Cached focus target list and current cursor position for Next/Prev.
@@ -223,9 +226,9 @@ export function activate(context: vscode.ExtensionContext) {
   // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L156
   context.subscriptions.push(registerHoverProvider(guidanceController))
 
-  // --- CodeLens Provider (walkthrough context on focus node) ----------------
-  // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L169
-  context.subscriptions.push(registerCodeLensProvider(guidanceController))
+  // --- Inline Notes (readable multi-line overlay above focus node) ----------
+  inlineNotesManager = new InlineNotesManager(guidanceController)
+  context.subscriptions.push(inlineNotesManager)
 
   // --- Peek Step Notes command + content provider --------------------------
   // Spec: docs/walkthrough-extension/editor-guidance-ux.md#L165
@@ -593,6 +596,9 @@ export function activate(context: vscode.ExtensionContext) {
 export function deactivate() {
   decorationManager?.dispose()
   decorationManager = undefined
+
+  inlineNotesManager?.dispose()
+  inlineNotesManager = undefined
 
   guidanceController?.dispose()
   guidanceController = undefined

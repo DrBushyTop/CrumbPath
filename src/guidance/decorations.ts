@@ -195,7 +195,7 @@ export function computePhantomText(
   if (node.summaryMd) {
     const cleaned = stripBasicMarkdown(node.summaryMd)
     if (cleaned.length > 0) {
-      return truncate(cleaned, PHANTOM_MAX_LENGTH)
+      return truncate(stripBrandPrefix(cleaned), PHANTOM_MAX_LENGTH)
     }
   }
 
@@ -203,16 +203,24 @@ export function computePhantomText(
   if (activeStep?.narrationMd) {
     const sentence = extractFirstSentence(activeStep.narrationMd)
     if (sentence.length > 0) {
-      return truncate(sentence, PHANTOM_MAX_LENGTH)
+      return truncate(stripBrandPrefix(sentence), PHANTOM_MAX_LENGTH)
     }
   }
 
   // Priority 3: node label as fallback
   if (node.label) {
-    return truncate(node.label, PHANTOM_MAX_LENGTH)
+    return truncate(stripBrandPrefix(node.label), PHANTOM_MAX_LENGTH)
   }
 
   return undefined
+}
+
+function stripBrandPrefix(text: string): string {
+  // Some older generated walkthroughs included the product name in summaries.
+  // Remove it so the UI doesn't show "CrumbPath" repeatedly.
+  return text
+    .replace(/^\s*crumbpath\s*(?:--|:|-)?\s*/i, "")
+    .trim()
 }
 
 /**

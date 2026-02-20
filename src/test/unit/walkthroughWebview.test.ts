@@ -130,7 +130,7 @@ describe("WalkthroughWebview", () => {
     const panel = viewer.panel as unknown as { webview: { html: string } }
     expect(panel.webview.html).toContain("btn-prev")
     expect(panel.webview.html).toContain("btn-next")
-    expect(panel.webview.html).toContain("Prev")
+    expect(panel.webview.html).toContain("Previous")
     expect(panel.webview.html).toContain("Next")
   })
 

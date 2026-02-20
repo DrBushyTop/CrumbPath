@@ -14,7 +14,7 @@ export type { DecorationEntry } from "./decorations.js"
 
 export { DecorationManager } from "./decorationManager.js"
 export { GuidanceHoverProvider, registerHoverProvider } from "./hoverProvider.js"
-export { GuidanceCodeLensProvider, registerCodeLensProvider } from "./codeLensProvider.js"
+export { InlineNotesManager } from "./inlineNotes.js"
 export { registerCursorFollower } from "./cursorFollower.js"
 export {
   PeekNotesContentProvider,

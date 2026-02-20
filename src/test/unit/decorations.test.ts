@@ -302,6 +302,15 @@ describe("computePhantomText", () => {
     expect(computePhantomText(node, undefined, true)).toBe("Heading summary")
   })
 
+  it("strips CrumbPath branding prefix from summaryMd", () => {
+    const node = mkNode("n1", {
+      summaryMd: "CrumbPath -- Blocks protected pages until session resolves",
+    })
+    expect(computePhantomText(node, undefined, true)).toBe(
+      "Blocks protected pages until session resolves",
+    )
+  })
+
   it("falls back to first sentence of step narration when no summaryMd", () => {
     const node = mkNode("n1", { summaryMd: undefined })
     const step = mkStep({ narrationMd: "The router dispatches requests. It uses middleware." })

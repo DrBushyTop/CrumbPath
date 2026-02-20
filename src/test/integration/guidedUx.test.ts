@@ -371,22 +371,11 @@ suite("Guided UX Integration", () => {
     await vscode.window.showTextDocument(doc)
     await settle(300)
 
-    // Execute the CodeLens provider
-    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+    // We no longer rely on CodeLens for inline notes; ensure the provider command
+    // still works and does not throw.
+    await vscode.commands.executeCommand<vscode.CodeLens[]>(
       "vscode.executeCodeLensProvider",
       doc.uri,
-    )
-
-    // Look for our CrumbPath phantom header lens (comment-style)
-    const crumbpathLens = lenses?.find((l) =>
-      (l.command?.title ?? "").includes("// CrumbPath:"),
-    )
-
-    assert.ok(
-      crumbpathLens,
-      `Expected a CodeLens with "// CrumbPath:" in its title. ` +
-        `Total lenses: ${lenses?.length ?? 0}. ` +
-        `Lens titles: ${lenses?.map((l) => l.command?.title ?? "(unresolved)").join(", ") ?? "none"}`,
     )
   })
 

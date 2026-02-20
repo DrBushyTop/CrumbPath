@@ -473,9 +473,9 @@ export class WalkthroughWebview implements vscode.Disposable {
       align-items: center;
     }
     .stepper-header-nav button {
-      background: transparent;
-      color: var(--fg);
-      border: 1px solid var(--border);
+      background: var(--btn-bg);
+      color: var(--btn-fg);
+      border: 1px solid var(--btn-bg);
       padding: 4px 10px;
       cursor: pointer;
       border-radius: 999px;
@@ -483,7 +483,8 @@ export class WalkthroughWebview implements vscode.Disposable {
       line-height: 1;
     }
     .stepper-header-nav button:hover:not(:disabled) {
-      border-color: var(--accent);
+      background: var(--btn-hover);
+      border-color: var(--btn-hover);
     }
     .stepper-header-nav button:disabled {
       opacity: 0.4;
@@ -646,8 +647,8 @@ export class WalkthroughWebview implements vscode.Disposable {
       <div class="stepper-header-right">
         <span class="stepper-badge" id="step-badge">0 / 0</span>
         <div class="stepper-header-nav">
-          <button id="btn-prev" disabled title="Previous">←</button>
-          <button id="btn-next" disabled title="Next">→</button>
+          <button id="btn-prev" disabled title="Previous">Previous</button>
+          <button id="btn-next" disabled title="Next">Next</button>
         </div>
       </div>
     </div>
